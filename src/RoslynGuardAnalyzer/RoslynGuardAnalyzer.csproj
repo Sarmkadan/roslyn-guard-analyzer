@@ -66,7 +66,7 @@
       <NoWarn>NU1510</NoWarn>
     </PackageReference>
     <PackageReference Include="Serilog" Version="4.2.0" />
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.402" PrivateAssets="All" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100" PrivateAssets="All" />
   </ItemGroup>
 
 </Project>
