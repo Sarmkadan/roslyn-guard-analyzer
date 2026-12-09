@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- `CodeFixService` logs fix registration (equivalence key, violation, fix ID, title) and per-file document diff size (changed lines, character delta, dry-run flag) when `RGA_TRACE` enables the `codefix` area; see `GatedTrace` and the README
+- `GatedTrace` (`RoslynGuardAnalyzer.Utilities`) provides opt-in structured trace output gated by the `RGA_TRACE` environment variable
 - `EventBusExtensions.PublishIfSubscribedAsync` publishes an event only when a handler is registered for its type
 - `IEventBus.HasSubscribers(Type)` (implemented by `EventBus`) reports whether a handler would receive an event of a given type
 - `GuardOptions` reads and validates `guard.*` settings from `.editorconfig`: `guard.bounds_check.max_depth` (1 to 1000), `guard.ignored_namespaces` (namespace list), and `guard.null_check.exclude_private` (boolean, reserved for a null-check analyzer)

@@ -1336,6 +1336,23 @@ if (preview.IsSuccess)
 
 `ApplyFixesAsync` only replaces the expected source text on the reported line. A missing file, an out-of-range line, or source text that no longer matches is reported as a failed fix instead of being written.
 
+### Enabling CodeFix tracing
+
+`CodeFixService` can log structured trace records for each registered fix and for each file's resulting diff. Tracing is off by default. To enable it, set the `RGA_TRACE` environment variable to `codefix` (or to a comma-separated list of areas, or to `all`) in the environment of the process that calls `CodeFixService`. For example, with a host that uses `AddCodeFixServices()` and console logging:
+
+```bash
+RGA_TRACE=codefix dotnet run --project ./MyFixHost
+```
+
+The `RoslynGuardAnalyzer` CLI registers `CodeFixService` but does not currently call it, so `RGA_TRACE` has no effect on CLI runs.
+
+With tracing on, the console logs two kinds of records, both at `Information` level and prefixed with `[trace:codefix]`:
+
+- `Fix registered: EquivalenceKey=<RuleId> ViolationId=<id> FixId=<id> Title=<title>` when a fix provider produces a fix. The equivalence key is the rule ID the fix provider is registered under.
+- `Document diff: File=<path> EquivalenceKeys=<RuleIds> FixCount=<n> ChangedLines=<n> CharDelta=<n> DryRun=<bool>` when fixes are applied to a file (including dry runs). `ChangedLines` counts lines whose text differs after the fixes, and `CharDelta` is the change in the file's character count.
+
+The variable is read on every call, so it applies without restarting a long-running process. The `GatedTrace` helper in `RoslynGuardAnalyzer.Utilities` provides the same gate for other areas.
+
 ## CodeFixServiceTests
 
 The CodeFixServiceTests class contains unit tests for the CodeFixService class, which provides code fix functionality for known violations in the Roslyn Guard analyzer.

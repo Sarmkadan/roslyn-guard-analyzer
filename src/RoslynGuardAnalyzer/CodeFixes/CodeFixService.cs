@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 using RoslynGuardAnalyzer.Domain.Models;
+using RoslynGuardAnalyzer.Utilities;
 
 namespace RoslynGuardAnalyzer.CodeFixes;
 
@@ -55,6 +56,9 @@ public interface ICodeFixService
 /// </summary>
 public sealed class CodeFixService : ICodeFixService
 {
+    /// <summary>The <see cref="GatedTrace"/> area that controls fix registration and diff tracing.</summary>
+    private const string TraceArea = "codefix";
+
     private readonly ILogger<CodeFixService> _logger;
 
     private static readonly Dictionary<string, Func<RuleViolation, CodeFix?>> _fixProviders =
@@ -116,6 +120,14 @@ public sealed class CodeFixService : ICodeFixService
                     if (fix is not null)
                     {
                         fixes.Add(fix);
+                        GatedTrace.Write(
+                            _logger,
+                            TraceArea,
+                            "Fix registered: EquivalenceKey={EquivalenceKey} ViolationId={ViolationId} FixId={FixId} Title={FixTitle}",
+                            violation.RuleId,
+                            violation.Id,
+                            fix.Id,
+                            fix.Title);
                     }
                 }
                 catch (Exception ex)
@@ -217,6 +229,8 @@ public sealed class CodeFixService : ICodeFixService
                 lines[li] = lines[li].TrimEnd('\r');
             }
 
+            var originalLines = GatedTrace.IsEnabled(TraceArea) ? (string[])lines.Clone() : null;
+
             var appliedCountBefore = result.AppliedFixes.Count;
 
             // Process in reverse line order to avoid index drift when replacements
@@ -272,6 +286,18 @@ public sealed class CodeFixService : ICodeFixService
 
             var anyApplied = result.AppliedFixes.Count > appliedCountBefore;
 
+            if (originalLines is not null && anyApplied)
+            {
+                TraceDocumentDiff(
+                    filePath,
+                    originalLines,
+                    lines,
+                    originalText.Length,
+                    newline,
+                    dryRun,
+                    result.AppliedFixes.Skip(appliedCountBefore).ToList());
+            }
+
             if (!dryRun && anyApplied)
             {
                 await File.WriteAllTextAsync(filePath, string.Join(newline, lines), cancellationToken);
@@ -290,6 +316,43 @@ public sealed class CodeFixService : ICodeFixService
             _logger.LogError(ex, "Failed to apply fixes to '{File}'.", filePath);
             result.FailedFixes.AddRange(fixes.Where(f => !result.AppliedFixes.Contains(f)));
         }
+    }
+
+    /// <summary>
+    /// Emits a <see cref="GatedTrace"/> record describing how many lines and characters a file's
+    /// fixes changed, along with the equivalence keys (rule IDs) of the fixes that targeted it.
+    /// </summary>
+    private void TraceDocumentDiff(
+        string filePath,
+        string[] originalLines,
+        string[] newLines,
+        int originalLength,
+        string newline,
+        bool dryRun,
+        List<CodeFix> appliedFixes)
+    {
+        var changedLines = 0;
+        for (var i = 0; i < originalLines.Length && i < newLines.Length; i++)
+        {
+            if (!string.Equals(originalLines[i], newLines[i], StringComparison.Ordinal))
+            {
+                changedLines++;
+            }
+        }
+
+        var newLength = string.Join(newline, newLines).Length;
+        var keys = string.Join(",", appliedFixes.Select(f => f.RuleId).Distinct(StringComparer.OrdinalIgnoreCase));
+
+        GatedTrace.Write(
+            _logger,
+            TraceArea,
+            "Document diff: File={FilePath} EquivalenceKeys={EquivalenceKeys} FixCount={FixCount} ChangedLines={ChangedLines} CharDelta={CharDelta} DryRun={DryRun}",
+            filePath,
+            keys,
+            appliedFixes.Count,
+            changedLines,
+            newLength - originalLength,
+            dryRun);
     }
 
     // -------------------------------------------------------------------------
