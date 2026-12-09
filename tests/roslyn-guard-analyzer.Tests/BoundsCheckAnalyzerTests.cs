@@ -399,6 +399,250 @@ public sealed class BoundsCheckAnalyzerTests
         await test.RunAsync();
     }
 
+    // ==================== Malformed / incomplete syntax (must never throw, must skip) ====================
+    // Broken sources intentionally produce compiler errors, so compiler diagnostics are not verified.
+    // Any exception inside the analyzer surfaces as an AD0001 diagnostic, which fails these tests.
+
+    private static CSharpAnalyzerTest<BoundsCheckAnalyzer, DefaultVerifier> CreateBrokenSourceTest(string source)
+    {
+        var test = CreateTest(source);
+        test.CompilerDiagnostics = CompilerDiagnostics.None;
+        return test;
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_UnterminatedIndexer_NoDiagnosticAndNoException()
+    {
+        // Arrange - the argument list and closing bracket are missing entirely
+        var source = """
+            class C
+            {
+                void M(int[] arr)
+                {
+                    var x = arr[
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_MissingCloseBracket_NoDiagnostic()
+    {
+        // Arrange - element access node is present but its ']' token is missing (ContainsDiagnostics)
+        var source = """
+            class C
+            {
+                void M(int[] arr, int i)
+                {
+                    var x = arr[i;
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_EmptyIndexerArgument_NoDiagnosticAndNoException()
+    {
+        // Arrange - an argument with no expression
+        var source = """
+            class C
+            {
+                void M(int[] arr)
+                {
+                    var x = arr[,];
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_UnresolvedArrayName_NoDiagnosticForErrorType()
+    {
+        // Arrange - 'missing' is undefined, so its type is an error type that must not be treated as checked
+        var source = """
+            class C
+            {
+                void M(int i)
+                {
+                    var x = missing[i];
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_UnresolvedMemberChainTarget_NoDiagnostic()
+    {
+        // Arrange - the indexed expression is a member access on an unknown type
+        var source = """
+            class C
+            {
+                void M(int i)
+                {
+                    var x = Unknown.Items[i];
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_UnresolvedGenericTarget_NoDiagnostic()
+    {
+        // Arrange - an unresolved generic type used as an indexing target
+        var source = """
+            class C
+            {
+                void M(int i)
+                {
+                    var x = Missing<int>.Value[i];
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_PartialForLoopHeader_DoesNotThrowAndKeepsBodyAnalysis()
+    {
+        // Arrange - the for header is missing its ')'. The body access is complete, and the header's
+        // broken condition does not name 'arr' as a bounded length check, so it is still reported.
+        var source = """
+            class C
+            {
+                void M(int[] arr)
+                {
+                    for (int i = 0; arr.Length
+                    {
+                        var x = {|#0:arr[i]|};
+                    }
+                }
+            }
+            """;
+
+        var test = CreateBrokenSourceTest(source);
+        test.ExpectedDiagnostics.Add(
+            new DiagnosticResult(BoundsCheckAnalyzer.Rule)
+                .WithLocation(0)
+                .WithArguments("arr"));
+
+        // Act & Assert
+        await test.RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_IfWithoutStatement_NoDiagnosticAndNoException()
+    {
+        // Arrange - the if statement has a condition but its body is missing
+        var source = """
+            class C
+            {
+                void M(int[] arr, int i)
+                {
+                    if (i < arr.Length)
+                }
+            }
+            """;
+
+        // Act & Assert
+        await CreateBrokenSourceTest(source).RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_LengthCheckWithEmptyCondition_DoesNotSuppressOrThrow()
+    {
+        // Arrange - the condition has no target before '.Length', so it must not act as a guard for arr
+        var source = """
+            class C
+            {
+                void M(int[] arr, int i)
+                {
+                    if (.Length > 0)
+                    {
+                        var x = {|#0:arr[i]|};
+                    }
+                }
+            }
+            """;
+
+        var test = CreateBrokenSourceTest(source);
+        test.ExpectedDiagnostics.Add(
+            new DiagnosticResult(BoundsCheckAnalyzer.Rule)
+                .WithLocation(0)
+                .WithArguments("arr"));
+
+        // Act & Assert
+        await test.RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_InOneMethod_StillReportsValidAccessInAnother()
+    {
+        // Arrange - a broken method must not stop analysis of a well-formed method in the same file
+        var source = """
+            class C
+            {
+                void Broken(int[] arr)
+                {
+                    var x = arr[
+                }
+
+                void Valid(int[] arr, int index)
+                {
+                    var y = {|#0:arr[index]|};
+                }
+            }
+            """;
+
+        var test = CreateBrokenSourceTest(source);
+        test.ExpectedDiagnostics.Add(
+            new DiagnosticResult(BoundsCheckAnalyzer.Rule)
+                .WithLocation(0)
+                .WithArguments("arr"));
+
+        // Act & Assert
+        await test.RunAsync();
+    }
+
+    [Fact]
+    public async Task BrokenSyntax_TruncatedFile_ReportsCompleteAccessWithoutThrowing()
+    {
+        // Arrange - the file ends in the middle of a class body; the access itself is complete
+        // (only the trailing ';' is missing), so it is still reported
+        var source = """
+            class C
+            {
+                void M(int[] arr, int i)
+                {
+                    var x = {|#0:arr[i]|}
+            """;
+
+        var test = CreateBrokenSourceTest(source);
+        test.ExpectedDiagnostics.Add(
+            new DiagnosticResult(BoundsCheckAnalyzer.Rule)
+                .WithLocation(0)
+                .WithArguments("arr"));
+
+        // Act & Assert
+        await test.RunAsync();
+    }
+
     // ==================== Diagnostic descriptor validation ====================
 
     [Fact]

@@ -118,7 +118,13 @@ public sealed class BoundsCheckAnalyzer : DiagnosticAnalyzer
         SyntaxNodeAnalysisContext context,
         ConcurrentDictionary<AnalyzerConfigOptions, GuardOptions> configs)
     {
-        var elementAccess = (ElementAccessExpressionSyntax)context.Node;
+        if (context.Node is not ElementAccessExpressionSyntax elementAccess)
+            return;
+
+        // Incomplete or broken syntax (missing tokens/nodes, parse errors) cannot be reliably classified.
+        // Skip it rather than report on code the author has not finished writing.
+        if (IsIncomplete(elementAccess))
+            return;
 
         var config = context.Options.AnalyzerConfigOptionsProvider.GetOptions(elementAccess.SyntaxTree);
         var guardOptions = configs.GetOrAdd(config, static c => GuardOptions.Parse(ReadGuardValues(c)).Options);
@@ -129,6 +135,10 @@ public sealed class BoundsCheckAnalyzer : DiagnosticAnalyzer
         // Determine the collection expression being indexed
         var expression = elementAccess.Expression;
         var expressionText = expression.ToString();
+
+        // An empty target would match every ".Length"/".Count" substring in the length-check helpers below.
+        if (string.IsNullOrWhiteSpace(expressionText))
+            return;
 
         // Skip if the index is a constant (e.g. arr[0])
         if (IsConstantIndex(elementAccess, context.SemanticModel))
@@ -162,6 +172,17 @@ public sealed class BoundsCheckAnalyzer : DiagnosticAnalyzer
 
         var diagnostic = Diagnostic.Create(GetRule(guardOptions.BoundsCheckSeverity), elementAccess.GetLocation(), expressionText);
         context.ReportDiagnostic(diagnostic);
+    }
+
+    private static bool IsIncomplete(ElementAccessExpressionSyntax elementAccess)
+    {
+        return elementAccess.IsMissing
+            || elementAccess.ContainsDiagnostics
+            || elementAccess.Expression is null
+            || elementAccess.Expression.IsMissing
+            || elementAccess.ArgumentList is null
+            || elementAccess.ArgumentList.IsMissing
+            || elementAccess.ArgumentList.Arguments.Any(a => a.Expression is null || a.Expression.IsMissing);
     }
 
     private static bool IsConstantIndex(ElementAccessExpressionSyntax elementAccess, SemanticModel model)
@@ -313,11 +334,12 @@ public sealed class BoundsCheckAnalyzer : DiagnosticAnalyzer
     }
 
     private static DiagnosticDescriptor GetRule(DiagnosticSeverity severity) =>
-        severity == Rule.DefaultSeverity ? Rule : SeverityRules[severity];
+        severity == Rule.DefaultSeverity || !SeverityRules.TryGetValue(severity, out var rule) ? Rule : rule;
 
     private static bool IsCheckedType(ITypeSymbol? type, GuardOptions options)
     {
-        if (type is null)
+        // Error types arise from unresolved names or broken declarations; their shape is unknown, so don't guess.
+        if (type is null || type.TypeKind == TypeKind.Error)
             return false;
 
         if (type is IArrayTypeSymbol)

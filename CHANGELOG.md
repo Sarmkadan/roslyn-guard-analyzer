@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Packages embed the PDB with SourceLink data (`DebugType=embedded`); CI builds use path mapping via `GITHUB_ACTIONS`
 - Package tags now include `analyzers`, `guard`, and `roslyn`; the MIT `LICENSE` is packed alongside the README
 
+### Fixed
+- `BoundsCheckAnalyzer` skips element accesses with parse errors or missing parts, error-typed targets (unresolved names), and empty indexed expressions instead of analyzing them
+
 ## [2.0.2] - 2026-05-20
 ### Fixed
 - Fix false positive in analyzer when using conditional access with nullable
