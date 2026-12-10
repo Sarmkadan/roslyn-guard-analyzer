@@ -2,7 +2,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -194,6 +199,102 @@ public class WebhookHandlerTests
 
     #endregion
 
+    #region GetAllWebhooks Snapshot Tests
+
+    [Fact] public void GetAllWebhooks_ReturnedList_DoesNotChangeWhenWebhookIsRegistered()
+    {
+        // Arrange
+        var handler = new RoslynGuardAnalyzer.Integration.WebhookHandler(_httpClientFactory);
+        handler.RegisterWebhook(TestUrl, TestEventType);
+        var snapshot = handler.GetAllWebhooks();
+
+        // Act
+        handler.RegisterWebhook("https://example.com/other", "OtherEvent");
+
+        // Assert
+        Assert.Single(snapshot);
+        Assert.Equal(2, handler.WebhookCount);
+    }
+
+    [Fact] public void GetAllWebhooks_ReturnedList_DoesNotChangeWhenWebhookIsUnregistered()
+    {
+        // Arrange
+        var handler = new RoslynGuardAnalyzer.Integration.WebhookHandler(_httpClientFactory);
+        var id = handler.RegisterWebhook(TestUrl, TestEventType);
+        var snapshot = handler.GetAllWebhooks();
+
+        // Act
+        handler.UnregisterWebhook(id);
+
+        // Assert
+        Assert.Single(snapshot);
+        Assert.Empty(handler.GetAllWebhooks());
+    }
+
+    #endregion
+
+    #region ToIso8601String Tests
+
+    [Fact] public void ToIso8601String_WithUtcDateTime_FormatsWithColonSeparators()
+    {
+        var dt = new DateTime(2026, 12, 10, 13, 45, 7, DateTimeKind.Utc);
+        Assert.Equal("2026-12-10T13:45:07Z", RoslynGuardAnalyzer.Integration.DateTimeExtensions.ToIso8601String(dt));
+    }
+
+    [Fact] public void ToIso8601String_UnderCultureWithDotTimeSeparator_StillUsesColon()
+    {
+        // Arrange: a culture whose time separator is not ':' (fi-FI-style locales differ across ICU builds,
+        // so the separator is set explicitly to keep the test independent of the installed culture data).
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.DateTimeFormat.TimeSeparator = ".";
+        var dt = new DateTime(2026, 12, 10, 13, 45, 7, DateTimeKind.Utc);
+        var previous = CultureInfo.CurrentCulture;
+
+        try
+        {
+            // Act
+            CultureInfo.CurrentCulture = culture;
+            var result = RoslynGuardAnalyzer.Integration.DateTimeExtensions.ToIso8601String(dt);
+
+            // Assert
+            Assert.Equal("2026-12-10T13:45:07Z", result);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    #endregion
+
+    #region Delivery Tests
+
+    [Fact] public async Task TriggerWebhooksAsync_WithUserHeaderNamedLikeSystemHeader_DeliversWithSystemValues()
+    {
+        // Arrange
+        using var server = new LoopbackWebhookServer();
+        var handler = new RoslynGuardAnalyzer.Integration.WebhookHandler(_httpClientFactory);
+        handler.RegisterWebhook(server.Url, TestEventType, new Dictionary<string, string>
+        {
+            { "X-Event-Type", "UserSupplied" },
+            { "x-timestamp", "0" },
+            { "X-Custom", "custom-value" }
+        });
+        var received = server.ReceiveOneAsync();
+
+        // Act
+        await handler.TriggerWebhooksAsync(TestEventType, "{}");
+        var request = await received;
+
+        // Assert
+        Assert.Equal(new[] { TestEventType }, request.Headers.GetValues("X-Event-Type"));
+        Assert.Equal(new[] { "custom-value" }, request.Headers.GetValues("X-Custom"));
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", request.Headers.Get("X-Timestamp") ?? string.Empty);
+        Assert.Equal("{}", request.Body);
+    }
+
+    #endregion
+
     #region Thread Safety Tests
 
     [Fact] public async Task RegisterWebhook_IsThreadSafe()
@@ -215,4 +316,45 @@ public class WebhookHandlerTests
     }
 
     #endregion
+
+    private sealed record CapturedRequest(NameValueCollection Headers, string Body);
+
+    /// <summary>
+    /// Single-use HTTP endpoint bound to 127.0.0.1 on a free port; disposed at the end of each test.
+    /// </summary>
+    private sealed class LoopbackWebhookServer : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+
+        public string Url { get; }
+
+        public LoopbackWebhookServer()
+        {
+            int port;
+            using (var probe = new TcpListener(IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            Url = $"http://127.0.0.1:{port}/hook";
+            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            _listener.Start();
+        }
+
+        /// <summary>
+        /// Waits for one request, answers 200 and returns what was received.
+        /// </summary>
+        public async Task<CapturedRequest> ReceiveOneAsync()
+        {
+            var context = await _listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            using var reader = new StreamReader(context.Request.InputStream, context.Request.ContentEncoding);
+            var body = await reader.ReadToEndAsync();
+            context.Response.StatusCode = 200;
+            context.Response.Close();
+            return new CapturedRequest(context.Request.Headers, body);
+        }
+
+        public void Dispose() => _listener.Close();
+    }
 }

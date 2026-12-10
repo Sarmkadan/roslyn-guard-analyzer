@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 
 namespace RoslynGuardAnalyzer.Integration;
@@ -138,23 +139,17 @@ public sealed class WebhookHandler
     {
         try
         {
-            var client = _httpClientFactory.CreateClient(webhook.Url, $"webhook-{webhook.Id}");
+            using var client = _httpClientFactory.CreateClient(webhook.Url, $"webhook-{webhook.Id}");
 
             // Set explicit timeout of 10 seconds
             client.Timeout = TimeSpan.FromSeconds(10);
 
-            // Add custom headers
-            foreach (var header in webhook.Headers)
+            // A request message cannot be sent twice, so each attempt (including retries) builds its own.
+            using var response = await _httpClientFactory.ExecuteWithRetryAsync(client, async c =>
             {
-                client.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
-            }
-
-            // Add X-Event-Type header
-            client.DefaultRequestHeaders.Add(XEventTypeHeader, webhook.EventType);
-            client.DefaultRequestHeaders.Add(XTimestampHeader, DateTime.UtcNow.ToIso8601String());
-
-            var response = await _httpClientFactory.ExecuteWithRetryAsync(client, async c =>
-                await c.PostAsync(webhook.Url, new StringContent(payload, System.Text.Encoding.UTF8, JsonContentType)));
+                using var request = BuildWebhookRequest(webhook, payload);
+                return await c.SendAsync(request);
+            });
 
             if (!response.IsSuccessStatusCode)
             {
@@ -172,13 +167,40 @@ public sealed class WebhookHandler
     }
 
     /// <summary>
-    /// Gets all registered webhooks.
+    /// Builds a new POST request for one delivery attempt. Custom headers go on the request;
+    /// the X-Event-Type and X-Timestamp headers replace any user-supplied header with the same name.
     /// </summary>
+    private static HttpRequestMessage BuildWebhookRequest(WebhookRegistration webhook, string payload)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, webhook.Url)
+        {
+            Content = new StringContent(payload, System.Text.Encoding.UTF8, JsonContentType)
+        };
+
+        foreach (var header in webhook.Headers)
+        {
+            request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        request.Headers.Remove(XEventTypeHeader);
+        request.Headers.TryAddWithoutValidation(XEventTypeHeader, webhook.EventType);
+        request.Headers.Remove(XTimestampHeader);
+        request.Headers.TryAddWithoutValidation(XTimestampHeader, DateTime.UtcNow.ToIso8601String());
+
+        return request;
+    }
+
+    /// <summary>
+    /// Gets a snapshot of all registered webhooks, including inactive ones.
+    /// </summary>
+    /// <returns>
+    /// A copy taken under the lock. Later registrations or removals do not change it.
+    /// </returns>
     public IReadOnlyList<WebhookRegistration> GetAllWebhooks()
     {
         lock (_lockObject)
         {
-            return _webhooks.AsReadOnly();
+            return _webhooks.ToList().AsReadOnly();
         }
     }
 
@@ -216,6 +238,7 @@ internal static class DateTimeExtensions
 {
     public static string ToIso8601String(this DateTime dt)
     {
-        return dt.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        // ':' is the culture's time separator in custom formats, so the format must be culture-invariant.
+        return dt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
     }
 }
