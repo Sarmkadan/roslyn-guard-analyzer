@@ -5,6 +5,7 @@
 // =============================================================================
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -20,17 +21,19 @@ public sealed class CacheService
     private const int DefaultExpirationHours = 1;
     private const string CacheKeyRequiredMessage = "Cache key cannot be null or empty";
     private const string CacheKeyNotFoundMessageFormat = "Cache key '{0}' not found or expired";
-    private const string CacheEntryTypeName = "CacheEntry";
-    private const string ExpiresAtPropertyName = "ExpiresAt";
 
-    private class CacheEntry<T>
+    private abstract class CacheEntry
     {
-        public required T Value { get; init; }
         public required DateTime ExpiresAt { get; init; }
         public bool IsExpired => DateTime.UtcNow > ExpiresAt;
     }
 
-    private readonly Dictionary<string, object> _cache = [];
+    private sealed class CacheEntry<T> : CacheEntry
+    {
+        public required T Value { get; init; }
+    }
+
+    private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
     private readonly TimeSpan _defaultExpiration;
 
     public CacheService(TimeSpan? defaultExpiration = null)
@@ -91,19 +94,17 @@ public sealed class CacheService
         if (string.IsNullOrWhiteSpace(key) || !_cache.TryGetValue(key, out var entry))
             return false;
 
-        if (entry is CacheEntry<T> typedEntry)
-        {
-            if (typedEntry.IsExpired)
-            {
-                _cache.Remove(key);
-                return false;
-            }
+        if (entry is not CacheEntry<T> typedEntry)
+            return false;
 
-            value = typedEntry.Value;
-            return true;
+        if (typedEntry.IsExpired)
+        {
+            _cache.TryRemove(new KeyValuePair<string, CacheEntry>(key, entry));
+            return false;
         }
 
-        return false;
+        value = typedEntry.Value;
+        return true;
     }
 
     /// <summary>
@@ -144,7 +145,7 @@ public sealed class CacheService
     /// </summary>
     public bool Remove(string key)
     {
-        return _cache.Remove(key);
+        return _cache.TryRemove(key, out _);
     }
 
     /// <summary>
@@ -160,15 +161,15 @@ public sealed class CacheService
     /// </summary>
     public int RemoveExpired()
     {
-        var expiredKeys = _cache
-            .Where(kvp => kvp.Value is System.Reflection.IReflect && IsExpired(kvp.Value))
-            .Select(kvp => kvp.Key)
-            .ToList();
+        var removed = 0;
 
-        foreach (var key in expiredKeys)
-            _cache.Remove(key);
+        foreach (var kvp in _cache)
+        {
+            if (kvp.Value.IsExpired && _cache.TryRemove(kvp))
+                removed++;
+        }
 
-        return expiredKeys.Count;
+        return removed;
     }
 
     /// <summary>
@@ -176,7 +177,14 @@ public sealed class CacheService
     /// </summary>
     public bool Contains(string key)
     {
-        return TryGet<object>(key, out _);
+        if (string.IsNullOrWhiteSpace(key) || !_cache.TryGetValue(key, out var entry))
+            return false;
+
+        if (!entry.IsExpired)
+            return true;
+
+        _cache.TryRemove(new KeyValuePair<string, CacheEntry>(key, entry));
+        return false;
     }
 
     /// <summary>
@@ -197,28 +205,14 @@ public sealed class CacheService
             .Where(k => k.StartsWith(pattern, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
+        var removed = 0;
+
         foreach (var key in keysToRemove)
-            _cache.Remove(key);
-
-        return keysToRemove.Count;
-    }
-
-    /// <summary>
-    /// Checks if a cache entry is expired (used internally).
-    /// </summary>
-    private static bool IsExpired(object entry)
-    {
-        var type = entry.GetType();
-        if (type.IsGenericType && type.GetGenericTypeDefinition().Name.Contains(CacheEntryTypeName))
         {
-            var expiresAtProperty = type.GetProperty(ExpiresAtPropertyName);
-            if (expiresAtProperty is not null)
-            {
-                var expiresAt = (DateTime)expiresAtProperty.GetValue(entry)!;
-                return DateTime.UtcNow > expiresAt;
-            }
+            if (_cache.TryRemove(key, out _))
+                removed++;
         }
 
-        return false;
+        return removed;
     }
 }

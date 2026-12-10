@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using RoslynGuardAnalyzer.Caching;
 using Xunit;
@@ -114,5 +115,67 @@ public sealed class CacheServiceTests
         // Should be expired and removed
         Assert.False(cache.TryGet<string>(TestKey, out _));
         Assert.False(cache.Contains(TestKey));
+    }
+
+    [Fact]
+    public void Contains_ReturnsTrue_ForStringAndIntEntries()
+    {
+        var cache = new CacheService();
+        cache.Set("string-key", "value");
+        cache.Set("int-key", 5);
+
+        Assert.True(cache.Contains("string-key"));
+        Assert.True(cache.Contains("int-key"));
+        Assert.False(cache.Contains("missing-key"));
+    }
+
+    [Fact]
+    public async Task RemoveExpired_ReturnsCountOfExpiredEntries()
+    {
+        var cache = new CacheService();
+        cache.Set("expired-1", "a", TimeSpan.FromMilliseconds(1));
+        cache.Set("expired-2", 2, TimeSpan.FromMilliseconds(1));
+        cache.Set("live", "b", TimeSpan.FromHours(1));
+
+        await Task.Delay(50);
+
+        var removed = cache.RemoveExpired();
+
+        Assert.Equal(2, removed);
+        Assert.Equal(1, cache.Count);
+        Assert.True(cache.Contains("live"));
+    }
+
+    [Fact]
+    public async Task GetKeys_ExcludesExpiredEntries()
+    {
+        var cache = new CacheService();
+        cache.Set("expired", "a", TimeSpan.FromMilliseconds(1));
+        cache.Set("live", "b", TimeSpan.FromHours(1));
+
+        await Task.Delay(50);
+
+        var keys = cache.GetKeys().ToList();
+
+        Assert.DoesNotContain("expired", keys);
+        Assert.Contains("live", keys);
+    }
+
+    [Fact]
+    public void Set_And_TryGet_InParallel_DoesNotThrow()
+    {
+        var cache = new CacheService();
+
+        var exception = Record.Exception(() =>
+            Parallel.For(0, 1000, i =>
+            {
+                var key = $"key-{i % 50}";
+                cache.Set(key, i);
+                cache.TryGet<int>(key, out _);
+                cache.Contains(key);
+            }));
+
+        Assert.Null(exception);
+        Assert.True(cache.Count <= 50);
     }
 }

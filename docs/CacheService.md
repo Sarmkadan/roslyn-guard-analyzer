@@ -119,5 +119,5 @@ Console.WriteLine(data.Temperature);
 - Expired entries are not automatically removed; call `RemoveExpired` periodically to reclaim memory.
 - Pattern-based invalidation (`InvalidateByPattern`) uses simple wildcard matching (e.g., `"user:*"`). The exact pattern syntax is implementation-defined.
 - All generic methods perform type casting at runtime. An `InvalidCastException` is thrown if the stored value does not match the requested type.
-- This class is **not thread-safe**. Concurrent access from multiple threads must be synchronized externally (e.g., using a lock or `ConcurrentDictionary` wrapper).
+- This class is thread-safe for concurrent `Set`, `TryGet`, `Remove`, and expiration calls; storage is a `ConcurrentDictionary`.
 - The `required` modifier on `Value` and `ExpiresAt` enforces initialization at construction time. Failing to set these properties results in a compile-time error when using object initializers.
