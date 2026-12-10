@@ -29,7 +29,7 @@ When `true`, a structured report is produced after analysis completes. The repor
 Specifies the type of structured report to generate when `GenerateReport` is `true`. Supported values include `"Summary"`, `"Detailed"`, and `"Sarif"`. The value is case-insensitive. An unrecognized type defaults to `"Summary"`.
 
 ### `public bool FailOnViolations`
-If `true`, the analysis process returns a non-zero exit code when any violations are detected. This enables integration with CI/CD pipelines that gate on analysis results.
+Defaults to `false`: violations are reported and the process exits with code 0. When `true` (set by `--strict` on the CLI), the analysis process returns exit code 1 (`ViolationsFound`) when any violations are detected. This enables integration with CI/CD pipelines that gate on analysis results.
 
 ### `public bool SkipCache`
 When `true`, the analyzer ignores any cached intermediate results and performs a full re-analysis. This guarantees fresh results at the cost of increased execution time.

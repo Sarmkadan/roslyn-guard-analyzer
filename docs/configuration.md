@@ -22,7 +22,7 @@ The primary options object. It is a `sealed class` with default values, DataAnno
 | `OutputFile` | `string?` | `null` | — |
 | `GenerateReport` | `bool` | `true` | — |
 | `ReportType` | `string` | `"summary"` | `[RegularExpression("^(summary\|detailed\|full)$")]` |
-| `FailOnViolations` | `bool` | `true` | — |
+| `FailOnViolations` | `bool` | `false` | — |
 | `SkipCache` | `bool` | `false` | — |
 | `MaxParallelThreads` | `int` | `Environment.ProcessorCount` | `[Range(1, 64)]` |
 | `RuleFilter` | `List<string>` | `[]` (all rules) | — |
@@ -48,7 +48,7 @@ Merges CLI options into the options object, giving CLI options priority. Each fi
 - `AnalysisTimeoutSeconds` is applied only when the CLI value differs from `300` (the CLI default differs from the options default of `600`).
 - `MaxParallelThreads` is applied only when the CLI value differs from `Environment.ProcessorCount`.
 - `OutputFormat` and `ReportType` are applied only when non-empty and not the CLI default (`"text"` / `"summary"`).
-- `GenerateReport` and `FailOnViolations` are applied only when not `true`.
+- `GenerateReport` is applied only when not `true`. `FailOnViolations` is applied only when `--strict` is given (it is set to `true`; without the flag, the configured value is kept).
 - `SkipCache` is applied only when not `false`.
 - `RuleFilter` is applied only when the CLI list is non-empty.
 - `ConfigFile`, `BaselineFile`, `OutputFile`, `ProjectPath` are applied when non-empty/non-null.

@@ -18,6 +18,7 @@ using Microsoft.Extensions.Options;
 
 using RoslynGuardAnalyzer.Configuration;
 using RoslynGuardAnalyzer.Domain.Models;
+using RoslynGuardAnalyzer.Formatters;
 using RoslynGuardAnalyzer.Infrastructure;
 using RoslynGuardAnalyzer.Services;
 
@@ -108,6 +109,12 @@ internal sealed class Program
                 return (int)Cli.ExitCode.BadArguments;
             }
 
+            if (options.CreateBaseline && string.IsNullOrWhiteSpace(options.OutputFile))
+            {
+                Console.Error.WriteLine("Error: --create-baseline requires --output <file> to write the baseline to");
+                return (int)Cli.ExitCode.BadArguments;
+            }
+
             if (string.IsNullOrWhiteSpace(options.ProjectPath))
             {
                 Console.Error.WriteLine("Error: Project path must be specified");
@@ -131,6 +138,11 @@ internal sealed class Program
             Console.WriteLine();
 
             var result = await analysisService.AnalyzeProjectAsync(options.ProjectPath);
+            if (options.RuleFilter.Count > 0)
+            {
+                ApplyRuleFilter(result, options.RuleFilter);
+            }
+
             Baseline? baseline = null;
             if (!string.IsNullOrWhiteSpace(options.BaselineFile))
             {
@@ -156,7 +168,7 @@ internal sealed class Program
                 return (int)Cli.ExitCode.Success;
             }
 
-            var report = reportingService.GenerateReport(result);
+            var report = RenderReport(result, options.OutputFormat, reportingService);
 
             if (!string.IsNullOrWhiteSpace(options.OutputFile))
             {
@@ -170,13 +182,7 @@ internal sealed class Program
 
             Console.WriteLine($"\nAnalysis completed: {result.ViolationCount} violations found");
 
-            // Return exit code based on violation count and --strict flag
-            if (result.ViolationCount > 0)
-            {
-                return (int)Cli.ExitCode.ViolationsFound;
-            }
-
-            return (int)Cli.ExitCode.Success;
+            return (int)ResolveExitCode(result.ViolationCount, options.FailOnViolations);
         }
         catch (OptionsValidationException ex)
         {
@@ -201,11 +207,77 @@ internal sealed class Program
     }
 
     /// <summary>
+    /// Keeps only the violations whose rule IDs are listed, matching case-insensitively.
+    /// Blank entries are ignored; when no usable ID remains, the result is left unchanged.
+    /// Violation statistics are rebuilt so the report summary matches the kept violations.
+    /// </summary>
+    /// <param name="result">The analysis result to filter in place.</param>
+    /// <param name="ruleIds">The rule IDs to keep, such as "LYR001".</param>
+    internal static void ApplyRuleFilter(AnalysisResult result, IEnumerable<string> ruleIds)
+    {
+        var allowed = new HashSet<string>(
+            ruleIds.Select(id => id.Trim()).Where(id => id.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+
+        if (allowed.Count == 0)
+        {
+            return;
+        }
+
+        var kept = result.Violations.Where(v => allowed.Contains(v.RuleId)).ToList();
+
+        result.Violations.Clear();
+        result.ViolationsBySeverity.Clear();
+        result.ViolationsByCategory.Clear();
+        result.AddViolations(kept);
+    }
+
+    /// <summary>
+    /// Renders the result in the requested output format. JSON, CSV, HTML, and SARIF come from the
+    /// formatter registry, XML comes from the reporting service, and any other value (including "text")
+    /// produces the plain-text report.
+    /// </summary>
+    /// <param name="result">The analysis result to render.</param>
+    /// <param name="format">The format name from --format, compared case-insensitively.</param>
+    /// <param name="reportingService">The reporting service used for text and XML output.</param>
+    /// <returns>The rendered report.</returns>
+    internal static string RenderReport(AnalysisResult result, string format, IReportingService reportingService)
+    {
+        var normalized = format.ToLowerInvariant();
+        if (normalized == "xml")
+        {
+            return reportingService.GenerateFormattedReport(result, normalized);
+        }
+
+        var formatter = FormatterRegistry.CreateWithDefaults().GetFormatter(normalized);
+        return formatter is not null
+            ? formatter.FormatResult(result)
+            : reportingService.GenerateReport(result);
+    }
+
+    /// <summary>
+    /// Maps the final violation count to an exit code. Violations fail the run only when strict mode is on.
+    /// </summary>
+    /// <param name="violationCount">The number of violations left after filtering.</param>
+    /// <param name="failOnViolations">True when --strict (or the FailOnViolations setting) is in effect.</param>
+    /// <returns><see cref="Cli.ExitCode.ViolationsFound"/> when strict and violations exist; otherwise <see cref="Cli.ExitCode.Success"/>.</returns>
+    internal static Cli.ExitCode ResolveExitCode(int violationCount, bool failOnViolations)
+    {
+        return failOnViolations && violationCount > 0
+            ? Cli.ExitCode.ViolationsFound
+            : Cli.ExitCode.Success;
+    }
+
+    /// <summary>
     /// Parses command-line arguments into CliOptions structure.
     /// </summary>
-    private static Cli.CliOptions ParseCliOptions(string[] args)
+    internal static Cli.CliOptions ParseCliOptions(string[] args)
     {
-        var options = new Cli.CliOptions();
+        // Violations are reported without failing the run; --strict turns that on.
+        var options = new Cli.CliOptions
+        {
+            FailOnViolations = false
+        };
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -331,7 +403,7 @@ internal sealed class Program
         Console.WriteLine(" --quiet, -q Suppress console output");
         Console.WriteLine(" --max-threads=N Maximum parallel threads (default: CPU count)");
         Console.WriteLine(" --baseline <file> Load baseline violations from file for comparison");
-        Console.WriteLine(" --create-baseline Create baseline file with current violations");
+        Console.WriteLine(" --create-baseline Create baseline file with current violations (requires --output)");
         Console.WriteLine(" --timeout=N Analysis timeout in seconds (default: 600)");
         Console.WriteLine(" --help, -h Show this help message");
         Console.WriteLine(" --version Show version information");

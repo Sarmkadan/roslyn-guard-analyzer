@@ -19,9 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - NuGet package is now analyzer-only: the DLL ships under `analyzers/dotnet/cs`, the package is marked as a development dependency and has no dependencies, so consumers do not receive the CLI's runtime libraries
 - Packages embed the PDB with SourceLink data (`DebugType=embedded`); CI builds use path mapping via `GITHUB_ACTIONS`
 - Package tags now include `analyzers`, `guard`, and `roslyn`; the MIT `LICENSE` is packed alongside the README
+- CLI exits 0 when violations are found; exit code 1 (`ViolationsFound`) now requires `--strict`. `FailOnViolations` defaults to `false` in `RoslynGuardAnalyzerOptions`
 
 ### Fixed
 - `BoundsCheckAnalyzer` skips element accesses with parse errors or missing parts, error-typed targets (unresolved names), and empty indexed expressions instead of analyzing them
+- CLI `--format` now selects the output: json, csv, html, and sarif use the formatter registry, xml uses the reporting service, and other values produce text
+- CLI `--rules`/`-r` filters the reported violations to the listed rule IDs (case-insensitive) before baseline handling and the summary
+- CLI `--create-baseline` without `--output` prints an error and exits with code 2 instead of silently doing nothing
 
 ## [2.0.2] - 2026-05-20
 ### Fixed

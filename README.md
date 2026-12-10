@@ -17,7 +17,7 @@ dotnet publish src/RoslynGuardAnalyzer -c Release -o ./publish
 ./publish/RoslynGuardAnalyzer ./path/to/your/src -r LYR001,NAM001 --strict
 ```
 
-`-r` limits the run to the listed rule IDs, and `--strict` fails the run when any violation is found. Run `./publish/RoslynGuardAnalyzer --help` for all options, including `--format` (text, json, csv, html, xml) and `--output`.
+`-r` limits the reported violations to the listed rule IDs (case-insensitive). By default the run reports violations and exits 0; `--strict` makes it exit 1 when any violation is found. Run `./publish/RoslynGuardAnalyzer --help` for all options, including `--format` (text, json, csv, html, xml) and `--output`.
 
 ### Before and after: ASY001
 

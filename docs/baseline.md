@@ -27,7 +27,7 @@ matching rules live in
 5. Regenerate or deliberately edit the baseline as accepted debt is removed,
    changed, or approved.
 
-The CLI exposes this flow with `--create-baseline`, `--baseline`, and `--output`:
+The CLI exposes this flow with `--create-baseline`, `--baseline`, and `--output`. `--create-baseline` requires `--output`; without it the CLI prints an error and exits with code 2:
 
 ```bash
 # Capture the current findings.

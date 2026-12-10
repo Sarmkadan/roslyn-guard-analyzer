@@ -86,11 +86,11 @@ public sealed class RoslynGuardAnalyzerOptions
     public string ReportType { get; set; } = "summary";
 
     /// <summary>
-    /// Gets or sets a value indicating whether to fail on violations.
-    /// Default: true
+    /// Gets or sets a value indicating whether violations make the run return a non-zero exit code.
+    /// Default: false (violations are reported and the run exits 0); set by --strict.
     /// </summary>
     [Display(Name = "Fail on Violations")]
-    public bool FailOnViolations { get; set; } = true;
+    public bool FailOnViolations { get; set; } = false;
 
     /// <summary>
     /// Gets or sets a value indicating whether to skip caching.
@@ -263,9 +263,9 @@ public sealed class RoslynGuardAnalyzerOptions
             ReportType = cliOptions.ReportType;
         }
 
-        if (cliOptions.FailOnViolations != true) // Different default than CLI
+        if (cliOptions.FailOnViolations) // --strict; the CLI default is false
         {
-            FailOnViolations = cliOptions.FailOnViolations;
+            FailOnViolations = true;
         }
 
         if (cliOptions.SkipCache != false) // Different default than CLI
