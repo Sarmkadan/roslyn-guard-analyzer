@@ -418,16 +418,96 @@ public sealed class AnalysisService : IAnalysisService
     }
 
     /// <summary>
-    /// Extracts method name from a method declaration.
+    /// Keywords that can directly precede '(' in a declaration line but are not method names,
+    /// e.g. the tuple return type in "public (int, int) Pair()" or "new(1, 2)".
     /// </summary>
-    private string ExtractMethodName(string line)
+    private static readonly HashSet<string> NonMethodKeywords = new(StringComparer.Ordinal)
     {
-        var startIndex = line.LastIndexOf(' ') + 1;
-        var endIndex = line.IndexOf('(', startIndex);
+        "public", "private", "protected", "internal", "static", "async", "virtual", "override",
+        "abstract", "sealed", "extern", "unsafe", "new", "partial", "readonly", "const"
+    };
 
-        if (endIndex <= startIndex) return string.Empty;
+    /// <summary>
+    /// Extracts the method name from a declaration line: the identifier immediately before the
+    /// first parameter list, skipping whitespace and generic arguments (e.g. "Load" in
+    /// "Load&lt;T&gt;(int id)"). Parentheses inside [attribute] brackets are ignored. Returns an
+    /// empty string when the line has no such identifier.
+    /// </summary>
+    private static string ExtractMethodName(string line)
+    {
+        var bracketDepth = 0;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (c == '[')
+            {
+                bracketDepth++;
+            }
+            else if (c == ']')
+            {
+                bracketDepth = Math.Max(0, bracketDepth - 1);
+            }
+            else if (c == '(' && bracketDepth == 0)
+            {
+                var name = IdentifierBeforeParen(line, i);
+                if (name.Length > 0 && !NonMethodKeywords.Contains(name))
+                    return name;
+            }
+        }
 
-        return line.Substring(startIndex, endIndex - startIndex).Trim();
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Returns the identifier that ends right before the '(' at <paramref name="openParenIndex"/>,
+    /// or an empty string when there is none.
+    /// </summary>
+    private static string IdentifierBeforeParen(string line, int openParenIndex)
+    {
+        var end = SkipWhitespaceBackward(line, openParenIndex);
+
+        if (end > 0 && line[end - 1] == '>')
+        {
+            end = GenericArgumentsStartBackward(line, end);
+            if (end < 0) return string.Empty;
+            end = SkipWhitespaceBackward(line, end);
+        }
+
+        var start = end;
+        while (start > 0 && (char.IsLetterOrDigit(line[start - 1]) || line[start - 1] == '_'))
+            start--;
+
+        return start == end ? string.Empty : line.Substring(start, end - start);
+    }
+
+    private static int SkipWhitespaceBackward(string line, int index)
+    {
+        while (index > 0 && char.IsWhiteSpace(line[index - 1]))
+            index--;
+        return index;
+    }
+
+    /// <summary>
+    /// Given the index just past a closing '&gt;', returns the index of the matching '&lt;',
+    /// or -1 when it is unbalanced.
+    /// </summary>
+    private static int GenericArgumentsStartBackward(string line, int endExclusive)
+    {
+        var depth = 0;
+        for (var j = endExclusive - 1; j >= 0; j--)
+        {
+            if (line[j] == '>')
+            {
+                depth++;
+            }
+            else if (line[j] == '<')
+            {
+                depth--;
+                if (depth == 0) return j;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>
@@ -442,6 +522,10 @@ public sealed class AnalysisService : IAnalysisService
             if ((words[i] == "public" || words[i] == "private" || words[i] == "protected")
                 && words[i + 1] != "class" && words[i + 1] != "interface")
             {
+                // Constructors have no return type: "public Foo(int x)" or "public Foo (int x)".
+                if (words[i + 1].Contains('(') || (i + 2 < words.Length && words[i + 2].StartsWith('(')))
+                    return string.Empty;
+
                 if (i + 2 < words.Length && words[i + 1] != "async")
                     return words[i + 1];
 
