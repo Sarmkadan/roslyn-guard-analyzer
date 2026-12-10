@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -53,17 +56,92 @@ public class BackgroundTaskQueueTests
     }
 
     [Fact]
-    public void Clear_ShouldRemoveAllTasks()
+    public async Task DequeueAsync_ShouldFifoWithinSamePriority()
+    {
+        // Arrange
+        var queue = new BackgroundTaskQueue();
+        var first = queue.EnqueueTask(ct => Task.CompletedTask, priority: 5);
+        var second = queue.EnqueueTask(ct => Task.CompletedTask, priority: 5);
+        var third = queue.EnqueueTask(ct => Task.CompletedTask, priority: 5);
+
+        // Act
+        var order = new[]
+        {
+            (await queue.DequeueAsync(CancellationToken.None))!.Id,
+            (await queue.DequeueAsync(CancellationToken.None))!.Id,
+            (await queue.DequeueAsync(CancellationToken.None))!.Id
+        };
+
+        // Assert
+        Assert.Equal(new[] { first, second, third }, order);
+    }
+
+    [Fact]
+    public async Task DequeueAsync_ShouldTimeOut_WhenQueueIsDrained()
+    {
+        // Arrange
+        var queue = new BackgroundTaskQueue();
+        for (int i = 0; i < 5; i++)
+        {
+            queue.EnqueueTask(ct => Task.CompletedTask);
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            await queue.DequeueAsync(CancellationToken.None);
+        }
+
+        // Act & Assert
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queue.DequeueAsync(cts.Token));
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
+    public async Task DequeueAsync_ShouldTimeOut_AfterClear()
     {
         // Arrange
         var queue = new BackgroundTaskQueue();
         queue.EnqueueTask(ct => Task.CompletedTask);
         queue.EnqueueTask(ct => Task.CompletedTask);
-
-        // Act
         queue.Clear();
 
+        // Act & Assert
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queue.DequeueAsync(cts.Token));
+    }
+
+    [Fact]
+    public async Task DequeueAsync_ConcurrentConsumers_ShouldReceiveDistinctTasks()
+    {
+        // Arrange
+        const int taskCount = 200;
+        const int consumerCount = 4;
+        const int perConsumer = taskCount / consumerCount;
+        var queue = new BackgroundTaskQueue();
+        var enqueuedIds = new HashSet<string>();
+        for (int i = 0; i < taskCount; i++)
+        {
+            enqueuedIds.Add(queue.EnqueueTask(ct => Task.CompletedTask, priority: i % 3));
+        }
+
+        var received = new ConcurrentBag<string>();
+
+        // Act
+        var consumers = Enumerable.Range(0, consumerCount).Select(_ => Task.Run(async () =>
+        {
+            for (int i = 0; i < perConsumer; i++)
+            {
+                var task = await queue.DequeueAsync(CancellationToken.None);
+                received.Add(task!.Id);
+            }
+        }));
+        await Task.WhenAll(consumers).WaitAsync(TimeSpan.FromSeconds(10));
+
         // Assert
+        Assert.Equal(taskCount, received.Count);
+        Assert.Equal(taskCount, received.Distinct().Count());
+        Assert.True(enqueuedIds.SetEquals(received));
         Assert.Equal(0, queue.Count);
     }
 

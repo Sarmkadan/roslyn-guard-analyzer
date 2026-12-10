@@ -5,9 +5,7 @@
 // =============================================================================
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -43,8 +41,12 @@ public sealed class BackgroundTaskQueue
     }
 
     private const int InitialSemaphoreCount = 0;
-    private readonly ConcurrentQueue<BackgroundTask> _queue = [];
+    private readonly object _sync = new();
+    // Min-heap keyed by (-priority, sequence): highest priority first, FIFO among equal priorities.
+    private readonly PriorityQueue<BackgroundTask, (long NegatedPriority, long Sequence)> _queue = new();
+    // Invariant: available permits equal the number of tasks in _queue (both guarded by _sync).
     private readonly SemaphoreSlim _semaphore = new(InitialSemaphoreCount);
+    private long _nextSequence;
     private volatile bool _isRunning;
 
     /// <summary>
@@ -66,61 +68,62 @@ public sealed class BackgroundTaskQueue
             Priority = priority
         };
 
-        _queue.Enqueue(task);
-        _semaphore.Release();
+        lock (_sync)
+        {
+            _queue.Enqueue(task, (-(long)priority, _nextSequence++));
+            _semaphore.Release();
+        }
 
         return task.Id;
     }
 
     /// <summary>
-    /// Dequeues the next background task to process.
+    /// Waits for and removes the next background task to process, in priority order (FIFO among equal priorities).
     /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
-    /// <returns>The dequeued background task, or null if no tasks are available.</returns>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests while waiting for a task.</param>
+    /// <returns>The dequeued background task. Never null.</returns>
+    /// <exception cref="OperationCanceledException">Thrown when cancellationToken is cancelled before a task becomes available.</exception>
     public async Task<BackgroundTask?> DequeueAsync(CancellationToken cancellationToken)
     {
-        await _semaphore.WaitAsync(cancellationToken);
-
-        // Get all tasks, sort by priority, re-queue all but the first
-        var tasks = new List<BackgroundTask>();
-        while (_queue.TryDequeue(out var task))
+        while (true)
         {
-            tasks.Add(task);
+            await _semaphore.WaitAsync(cancellationToken);
+
+            lock (_sync)
+            {
+                if (_queue.TryDequeue(out var task, out _))
+                    return task;
+            }
+
+            // A concurrent Clear() removed the item after its permit was granted; wait for the next one.
         }
-
-        if (tasks.Count == 0)
-            return null;
-
-        // Sort by priority (descending) then by enqueue time (ascending)
-        var sorted = tasks
-            .OrderByDescending(t => t.Priority)
-            .ThenBy(t => t.EnqueuedAt)
-            .ToList();
-
-        var toReturn = sorted[0];
-
-        // Re-queue the rest
-        for (int i = 1; i < sorted.Count; i++)
-        {
-            _queue.Enqueue(sorted[i]);
-            _semaphore.Release();
-        }
-
-        return toReturn;
     }
 
     /// <summary>
     /// Gets the number of tasks currently in the queue.
     /// </summary>
-    public int Count => _queue.Count;
+    public int Count
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _queue.Count;
+            }
+        }
+    }
 
     /// <summary>
-    /// Clears all pending tasks.
+    /// Removes all pending tasks. Tasks already handed out by DequeueAsync are not affected.
     /// </summary>
     public void Clear()
     {
-        while (_queue.TryDequeue(out _))
+        lock (_sync)
         {
+            _queue.Clear();
+            while (_semaphore.Wait(0))
+            {
+            }
         }
     }
 
