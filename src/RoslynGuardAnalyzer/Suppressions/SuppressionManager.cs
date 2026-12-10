@@ -136,10 +136,11 @@ public sealed class SuppressionManager : ISuppressionManager
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException(EmptyFilePathMessage, nameof(filePath));
 
+        // Validate the file path to prevent directory traversal
+        ValidateFilePath(filePath);
+
         try
         {
-            // Validate the file path to prevent directory traversal
-            ValidateFilePath(filePath);
             var directory = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
@@ -154,12 +155,10 @@ public sealed class SuppressionManager : ISuppressionManager
             await File.WriteAllTextAsync(filePath, json, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("Saved {Count} suppression records to {FilePath}.", snapshot.Count, filePath);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Failed to save suppression records to {FilePath}", filePath);
-            // Swallow the exception - file persistence failures should not crash the application
-            // The exception is logged but not re-thrown to maintain consistent error handling
-            // with the event bus pattern where failures are handled gracefully
+            throw;
         }
     }
 
@@ -171,11 +170,11 @@ public sealed class SuppressionManager : ISuppressionManager
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException(EmptyFilePathMessage, nameof(filePath));
 
+        // Validate the file path to prevent directory traversal
+        ValidateFilePath(filePath);
+
         try
         {
-            // Validate the file path to prevent directory traversal
-            ValidateFilePath(filePath);
-
             if (!File.Exists(filePath))
             {
                 _logger.LogInformation("Suppression file {FilePath} does not exist. Nothing to load.", filePath);
@@ -197,12 +196,10 @@ public sealed class SuppressionManager : ISuppressionManager
 
             _logger.LogInformation("Loaded {Count} active suppression records from {FilePath}.", activeRecords.Count, filePath);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Failed to load suppression records from {FilePath}", filePath);
-            // Swallow the exception - file loading failures should not crash the application
-            // If the file is corrupted or unreadable, we continue with an empty suppression list
-            // This maintains consistency with the event bus pattern where failures are handled gracefully
+            throw;
         }
     }
 
@@ -217,19 +214,19 @@ public sealed class SuppressionManager : ISuppressionManager
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException(EmptyFilePathMessage, nameof(filePath));
 
-        var fullPath = Path.GetFullPath(filePath);
-
-        // Normalize path separators for consistent comparison
-        fullPath = fullPath.Replace('\\', Path.DirectorySeparatorChar);
-
-        // Check for directory traversal attempts
-        if (fullPath.Contains(DirectoryTraversalSequence) && !fullPath.StartsWith(DirectoryTraversalSequence))
+        // Check raw segments: GetFullPath normalizes '..' away, so the check must run on the input.
+        if (filePath.Split('/', '\\').Any(segment => segment == DirectoryTraversalSequence))
         {
             throw new ArgumentException(
                 $"File path '{filePath}' contains directory traversal sequence '{DirectoryTraversalSequence}'. " +
                 "Paths must stay within the expected directory structure.",
                 nameof(filePath));
         }
+
+        var fullPath = Path.GetFullPath(filePath);
+
+        // Normalize path separators for consistent comparison
+        fullPath = fullPath.Replace('\\', Path.DirectorySeparatorChar);
 
         // If an expected base directory is provided, verify the path stays within it
         if (!string.IsNullOrWhiteSpace(expectedBaseDirectory))

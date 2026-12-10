@@ -57,9 +57,9 @@ public interface ISuppressionManager
     /// <param name="cancellationToken">A cancellation token to observe while saving.</param>
     /// <returns>A task that represents the asynchronous save operation.</returns>
     /// <remarks>
-    /// If the file cannot be written (e.g., due to permissions, disk errors, or invalid paths),
-    /// the exception is swallowed and logged by the implementation. Callers should not need to handle
-    /// exceptions from this method.
+    /// If the file cannot be written (e.g., due to permissions or disk errors), the exception is logged and rethrown.
+    /// A path containing a <c>..</c> segment throws <see cref="ArgumentException"/>. Cancellation throws
+    /// <see cref="OperationCanceledException"/>.
     /// </remarks>
     Task SaveAsync(string filePath, CancellationToken cancellationToken = default);
 
@@ -72,8 +72,9 @@ public interface ISuppressionManager
     /// <remarks>
     /// If the file does not exist, the operation completes silently without throwing.
     /// If the file exists but cannot be loaded (e.g., due to corruption, permissions, or format errors),
-    /// the exception is swallowed and logged by the implementation. Callers should not need to handle
-    /// exceptions from this method.
+    /// the exception is logged and rethrown, and the in-memory records are left unchanged.
+    /// A path containing a <c>..</c> segment throws <see cref="ArgumentException"/>. Cancellation throws
+    /// <see cref="OperationCanceledException"/>.
     /// </remarks>
     Task LoadAsync(string filePath, CancellationToken cancellationToken = default);
 }
