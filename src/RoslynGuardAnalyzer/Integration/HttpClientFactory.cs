@@ -9,6 +9,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace RoslynGuardAnalyzer.Integration;
@@ -21,9 +22,9 @@ public sealed class HttpClientFactory : IDisposable
 {
     private readonly ConcurrentDictionary<string, SocketsHttpHandler> _handlerCache = new();
     private readonly HttpClientFactoryOptions _options;
-    private readonly Random _random = new();
 
-    // Circuit‑breaker state
+    // Circuit‑breaker state; guarded by _circuitLock because one factory is shared across parallel sends.
+    private readonly object _circuitLock = new();
     private int _failureCount;
     private DateTime _circuitOpenUntil = DateTime.MinValue;
 
@@ -103,7 +104,13 @@ public sealed class HttpClientFactory : IDisposable
     /// <param name="request">
     /// A delegate that performs the request and returns a <see cref="HttpResponseMessage"/>.
     /// </param>
-    /// <returns>The final <see cref="HttpResponseMessage"/>.</returns>
+    /// <param name="cancellationToken">
+    /// Cancels the back‑off delays between attempts. It does not interrupt an attempt already sent by <paramref name="request"/>.
+    /// </param>
+    /// <returns>
+    /// The first non‑transient response, or the last transient response once retries are exhausted.
+    /// Callers own the returned response and must dispose it.
+    /// </returns>
     /// <exception cref="ArgumentNullException">When <paramref name="client"/> or <paramref name="request"/> is <c>null</c>.</exception>
     /// <exception cref="InvalidOperationException">When the circuit breaker is open.</exception>
     /// <exception cref="HttpRequestException">
@@ -111,58 +118,51 @@ public sealed class HttpClientFactory : IDisposable
     /// </exception>
     public async Task<HttpResponseMessage> ExecuteWithRetryAsync(
         HttpClient client,
-        Func<HttpClient, Task<HttpResponseMessage>> request)
+        Func<HttpClient, Task<HttpResponseMessage>> request,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(request);
 
-        // Circuit‑breaker check
-        if (DateTime.UtcNow < _circuitOpenUntil)
+        if (IsCircuitOpen())
             throw new InvalidOperationException("Circuit breaker is open; requests are temporarily blocked.");
 
-        HttpResponseMessage? lastResponse = null;
-        Exception? lastException = null;
-
-        for (int attempt = 0; attempt <= _options.MaxRetries; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            HttpResponseMessage response;
             try
             {
-                lastResponse = await request(client).ConfigureAwait(false);
-
-                // Success – reset failure count
-                _failureCount = 0;
-
-                // Retry on transient server errors (5xx) and specific status codes
-                if (IsTransientFailure(lastResponse.StatusCode) && attempt < _options.MaxRetries)
-                {
-                    await DelayWithJitterAsync(attempt).ConfigureAwait(false);
-                    continue;
-                }
-
-                return lastResponse;
+                response = await request(client).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsTransientException(ex) && attempt < _options.MaxRetries)
+            catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
             {
-                lastException = ex;
-                await DelayWithJitterAsync(attempt).ConfigureAwait(false);
-                // fall through to retry loop
+                RecordFailure();
+
+                // Exhausted retries or breaker tripped: rethrow the original exception unchanged.
+                if (attempt >= _options.MaxRetries || IsCircuitOpen())
+                    throw;
+
+                await DelayWithJitterAsync(attempt, cancellationToken).ConfigureAwait(false);
+                continue;
             }
 
-            // Increment failure count for this attempt
-            _failureCount++;
-
-            if (_failureCount >= _options.CircuitBreakerFailureThreshold)
+            if (!IsTransientFailure(response.StatusCode))
             {
-                _circuitOpenUntil = DateTime.UtcNow + _options.CircuitBreakerOpenDuration;
-                break;
+                RecordSuccess();
+                return response;
             }
+
+            RecordFailure();
+
+            // Retries exhausted or breaker tripped: hand the last transient response to the caller.
+            if (attempt >= _options.MaxRetries || IsCircuitOpen())
+                return response;
+
+            response.Dispose();
+            await DelayWithJitterAsync(attempt, cancellationToken).ConfigureAwait(false);
         }
-
-        // If we exit the loop without returning, propagate the last error
-        if (lastException is not null)
-            throw new HttpRequestException("Request failed after retries.", lastException);
-
-        return lastResponse ?? throw new HttpRequestException("Request failed after retries with no response.");
     }
 
     /// <summary>
@@ -238,11 +238,38 @@ public sealed class HttpClientFactory : IDisposable
     private static bool IsTransientException(Exception ex) =>
         ex is HttpRequestException or TaskCanceledException;
 
-    private async Task DelayWithJitterAsync(int attempt)
+    private bool IsCircuitOpen()
+    {
+        lock (_circuitLock)
+        {
+            return DateTime.UtcNow < _circuitOpenUntil;
+        }
+    }
+
+    private void RecordSuccess()
+    {
+        lock (_circuitLock)
+        {
+            _failureCount = 0;
+        }
+    }
+
+    private void RecordFailure()
+    {
+        lock (_circuitLock)
+        {
+            _failureCount++;
+
+            if (_failureCount >= _options.CircuitBreakerFailureThreshold)
+                _circuitOpenUntil = DateTime.UtcNow + _options.CircuitBreakerOpenDuration;
+        }
+    }
+
+    private static async Task DelayWithJitterAsync(int attempt, CancellationToken cancellationToken)
     {
         // Exponential back‑off with jitter (0‑100 ms)
-        var jitter = _random.NextDouble() * 100;
+        var jitter = Random.Shared.NextDouble() * 100;
         var delayMs = Math.Pow(2, attempt) * 100 + jitter;
-        await Task.Delay(TimeSpan.FromMilliseconds(delayMs)).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken).ConfigureAwait(false);
     }
 }
