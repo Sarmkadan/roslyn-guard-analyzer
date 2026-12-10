@@ -16,6 +16,7 @@ using System.Xml;
 
 using RoslynGuardAnalyzer.Core;
 using RoslynGuardAnalyzer.Domain.Models;
+using RoslynGuardAnalyzer.Utilities;
 namespace RoslynGuardAnalyzer.Services;
 
 /// <summary>
@@ -215,11 +216,11 @@ public sealed class ReportingService : IReportingService
 
         foreach (var violation in result.Violations)
         {
-            var message = violation.Message.Replace("\"", "\"\"");
             sb.AppendLine(
-                $"\"{violation.RuleId}\",\"{violation.RuleName}\",\"{violation.Severity}\"," +
-                $"\"{violation.Category}\",\"{violation.FilePath}\",{violation.LineNumber}," +
-                $"{violation.ColumnNumber},\"{message}\"");
+                $"{CsvFieldEscaper.Escape(violation.RuleId)},{CsvFieldEscaper.Escape(violation.RuleName)}," +
+                $"{CsvFieldEscaper.Escape(violation.Severity.ToString())}," +
+                $"{CsvFieldEscaper.Escape(violation.Category.ToString())},{CsvFieldEscaper.Escape(violation.FilePath)}," +
+                $"{violation.LineNumber},{violation.ColumnNumber},{CsvFieldEscaper.Escape(violation.Message)}");
         }
 
         return sb.ToString();
@@ -276,10 +277,11 @@ public sealed class ReportingService : IReportingService
         {
             foreach (var violation in group.Violations)
             {
-                var message = violation.Message.Replace("\"", "\"\"");
                 sb.AppendLine(
-                    $"\"{violation.RuleId}\",\"{violation.Category}\",\"{violation.Severity}\"," +
-                    $"\"{message}\",\"{violation.FilePath}\",{violation.LineNumber}");
+                    $"{CsvFieldEscaper.Escape(violation.RuleId)},{CsvFieldEscaper.Escape(violation.Category.ToString())}," +
+                    $"{CsvFieldEscaper.Escape(violation.Severity.ToString())}," +
+                    $"{CsvFieldEscaper.Escape(violation.Message)},{CsvFieldEscaper.Escape(violation.FilePath)}," +
+                    $"{violation.LineNumber}");
             }
         }
 

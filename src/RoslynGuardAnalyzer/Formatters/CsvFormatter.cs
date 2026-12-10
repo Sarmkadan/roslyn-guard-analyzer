@@ -11,6 +11,7 @@ using System.Linq;
 using System.Text;
 using RoslynGuardAnalyzer.Core;
 using RoslynGuardAnalyzer.Domain.Models;
+using RoslynGuardAnalyzer.Utilities;
 
 namespace RoslynGuardAnalyzer.Formatters;
 
@@ -53,7 +54,7 @@ public sealed class CsvFormatter : IOutputFormatter
         var sb = new StringBuilder();
 
         sb.AppendLine("SUMMARY");
-        sb.AppendLine($"Title,{CsvEscape(report.Title)}");
+        sb.AppendLine($"Title,{CsvFieldEscaper.Escape(report.Title)}");
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Generated,{report.GeneratedAt:yyyy-MM-dd HH:mm:ss}"));
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Total Violations,{violations.Count}"));
         sb.AppendLine();
@@ -72,7 +73,7 @@ public sealed class CsvFormatter : IOutputFormatter
                      .GroupBy(v => v.RuleName)
                      .OrderByDescending(g => g.Count())
                      .ThenBy(g => g.Key, StringComparer.Ordinal))
-            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{CsvEscape(group.Key)},{group.Count()},{group.Max(v => v.Severity)}"));
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{CsvFieldEscaper.Escape(group.Key)},{group.Count()},{group.Max(v => v.Severity)}"));
 
         sb.AppendLine();
         sb.AppendLine("DETAILED VIOLATIONS");
@@ -90,20 +91,6 @@ public sealed class CsvFormatter : IOutputFormatter
     {
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{CsvEscape(violation.RuleName)},{violation.Severity},{CsvEscape(violation.Message)},{CsvEscape(violation.FilePath)},{violation.LineNumber},{violation.ColumnNumber},{CsvEscape(violation.CodeSnippet ?? "N/A")}");
-    }
-
-    /// <summary>
-    /// Escapes a string for CSV output.
-    /// </summary>
-    private static string CsvEscape(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return "\"\"";
-
-        if (text.Contains(',') || text.Contains('"') || text.Contains('\n') || text.Contains('\r'))
-            return "\"" + text.Replace("\"", "\"\"") + "\"";
-
-        return text;
+            $"{CsvFieldEscaper.Escape(violation.RuleName)},{violation.Severity},{CsvFieldEscaper.Escape(violation.Message)},{CsvFieldEscaper.Escape(violation.FilePath)},{violation.LineNumber},{violation.ColumnNumber},{CsvFieldEscaper.Escape(violation.CodeSnippet ?? "N/A")}");
     }
 }
