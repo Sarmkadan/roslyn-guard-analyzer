@@ -5,12 +5,14 @@
 // =============================================================================
 
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text;
 using System.Threading.Tasks;
 using System;
 using System.IO;
+using System.Xml;
 
 using RoslynGuardAnalyzer.Core;
 using RoslynGuardAnalyzer.Domain.Models;
@@ -289,29 +291,45 @@ public sealed class ReportingService : IReportingService
     /// </summary>
     private string SerializeToXml(ViolationReport report)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine(XmlDeclaration);
-        sb.AppendLine($"<ReportTitle=\"{XmlEscape(report.Title)}\" Generated=\"{report.GeneratedAt:O}\">");
-
-        foreach (var group in report.ViolationGroups)
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var settings = new XmlWriterSettings
         {
-            sb.AppendLine($"  <ViolationGroup Name=\"{XmlEscape(group.Name)}\">");
+            Indent = true,
+            Encoding = encoding
+        };
 
-            foreach (var violation in group.Violations)
+        using var stream = new MemoryStream();
+        using (var writer = XmlWriter.Create(stream, settings))
+        {
+            writer.WriteStartDocument();
+            writer.WriteStartElement("Report");
+            writer.WriteAttributeString("Title", report.Title);
+            writer.WriteAttributeString("Generated", report.GeneratedAt.ToString("O", CultureInfo.InvariantCulture));
+
+            foreach (var group in report.ViolationGroups)
             {
-                sb.AppendLine("    <Violation>");
-                sb.AppendLine($"      <RuleId>{XmlEscape(violation.RuleId)}</RuleId>");
-                sb.AppendLine($"      <Message>{XmlEscape(violation.Message)}</Message>");
-                sb.AppendLine($"      <Severity>{violation.Severity}</Severity>");
-                sb.AppendLine("    </Violation>");
+                writer.WriteStartElement("ViolationGroup");
+                writer.WriteAttributeString("Name", group.Name);
+
+                foreach (var violation in group.Violations)
+                {
+                    writer.WriteStartElement("Violation");
+                    writer.WriteElementString("RuleId", violation.RuleId);
+                    writer.WriteElementString("Message", violation.Message);
+                    writer.WriteElementString("Severity", violation.Severity.ToString());
+                    writer.WriteElementString("File", violation.FilePath);
+                    writer.WriteElementString("Line", violation.LineNumber.ToString(CultureInfo.InvariantCulture));
+                    writer.WriteEndElement();
+                }
+
+                writer.WriteEndElement();
             }
 
-            sb.AppendLine("  </ViolationGroup>");
+            writer.WriteEndElement();
+            writer.WriteEndDocument();
         }
 
-        sb.AppendLine("</Report>");
-
-        return sb.ToString();
+        return encoding.GetString(stream.ToArray());
     }
 
     /// <summary>

@@ -2,7 +2,9 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using FluentAssertions;
 using RoslynGuardAnalyzer.Core;
 using RoslynGuardAnalyzer.Domain.Models;
@@ -117,6 +119,61 @@ public class ReportingServiceTests
             File.Exists(filePath).Should().BeTrue();
             var content = await File.ReadAllTextAsync(filePath);
             content.Should().Be("Some detailed content");
+        }
+        finally
+        {
+            if (File.Exists(filePath))
+                File.Delete(filePath);
+        }
+    }
+
+    [Fact]
+    public async Task SaveReportAsync_XmlFormatWithSpecialCharacters_WritesWellFormedXml()
+    {
+        // Arrange
+        var service = new ReportingService();
+        var report = new ViolationReport("Report <A> & \"B\"", "TestProject")
+        {
+            Format = ReportFormat.Xml
+        };
+        var group = new ViolationGroup("Group & <Name>", "Description");
+        group.AddViolation(new RuleViolation
+        {
+            RuleId = "RG001",
+            Message = "Use <T> & 'quotes' \"here\"",
+            Severity = SeverityLevel.Error,
+            FilePath = "Foo<Bar>&.cs",
+            LineNumber = 42
+        });
+        group.AddViolation(new RuleViolation
+        {
+            RuleId = "RG002",
+            Message = "Plain message",
+            Severity = SeverityLevel.Warning,
+            FilePath = "Baz.cs",
+            LineNumber = 7
+        });
+        report.AddViolationGroup(group);
+        var filePath = Path.Combine(Path.GetTempPath(), $"report_{Guid.NewGuid():N}.xml");
+
+        try
+        {
+            // Act
+            await service.SaveReportAsync(report, filePath);
+            var document = XDocument.Load(filePath);
+
+            // Assert
+            document.Root.Should().NotBeNull();
+            document.Root!.Name.LocalName.Should().Be("Report");
+            document.Root.Attribute("Title")!.Value.Should().Be("Report <A> & \"B\"");
+            document.Root.Elements("ViolationGroup").Should().HaveCount(1);
+            document.Descendants("Violation").Should().HaveCount(2);
+            document.Descendants("Message").Select(e => e.Value)
+                .Should().Contain("Use <T> & 'quotes' \"here\"");
+            document.Descendants("File").Select(e => e.Value)
+                .Should().Contain("Foo<Bar>&.cs");
+            document.Descendants("Line").Select(e => e.Value)
+                .Should().Contain("42");
         }
         finally
         {
