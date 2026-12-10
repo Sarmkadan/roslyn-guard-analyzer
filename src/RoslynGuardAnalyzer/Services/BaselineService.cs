@@ -7,7 +7,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -22,10 +21,6 @@ public sealed class BaselineService : IBaselineService
 {
     private const string EmptyFilePathMessage = "File path cannot be null or empty";
     private const string EmptyProjectNameMessage = "Project name cannot be null or empty";
-    private const string TraversalSegment = "..";
-    private const string TraversalMessageSuffix =
-        "' contains directory traversal sequence '..'. " +
-        "Paths must stay within the expected directory structure.";
     private const string InvalidPathCharsMessageSuffix = "' contains invalid path characters.";
 
     private const string BaselineNotFoundLog = "Baseline file not found: {FilePath}";
@@ -53,21 +48,15 @@ public sealed class BaselineService : IBaselineService
     }
 
     /// <summary>
-    /// Validates that a file path contains no traversal segments or invalid path characters.
+    /// Validates that a file path is non-blank, has no invalid path characters, and resolves to a full path.
+    /// Relative paths with <c>..</c> segments are allowed because the path is chosen by the CLI user.
     /// </summary>
     /// <param name="filePath">The file path to validate.</param>
-    /// <exception cref="ArgumentException">Thrown when the path is invalid.</exception>
+    /// <exception cref="ArgumentException">Thrown when the path is blank, contains invalid characters, or cannot be resolved.</exception>
     private void ValidateFilePath(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException(EmptyFilePathMessage, nameof(filePath));
-
-        if (filePath.Split('/', '\\').Any(segment => segment == TraversalSegment))
-        {
-            throw new ArgumentException(
-                $"File path '{filePath}{TraversalMessageSuffix}",
-                nameof(filePath));
-        }
 
         if (filePath.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
         {
@@ -87,7 +76,6 @@ public sealed class BaselineService : IBaselineService
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException(EmptyFilePathMessage, nameof(filePath));
 
-        // Validate the file path to prevent directory traversal
         ValidateFilePath(filePath);
 
         if (!File.Exists(filePath))
@@ -133,7 +121,6 @@ public sealed class BaselineService : IBaselineService
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException(EmptyFilePathMessage, nameof(filePath));
 
-        // Validate the file path to prevent directory traversal
         ValidateFilePath(filePath);
 
         try

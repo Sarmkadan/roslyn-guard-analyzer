@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI `--format` now selects the output: json, csv, html, and sarif use the formatter registry, xml uses the reporting service, and other values produce text
 - CLI `--rules`/`-r` filters the reported violations to the listed rule IDs (case-insensitive) before baseline handling and the summary
 - CLI `--create-baseline` without `--output` prints an error and exits with code 2 instead of silently doing nothing
+- `BaselineService` accepts relative paths with `..` segments (for example `--baseline ../baseline.json`) instead of throwing; blank paths and invalid path characters are still rejected
 
 ## [2.0.2] - 2026-05-20
 ### Fixed

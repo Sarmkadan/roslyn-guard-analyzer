@@ -41,8 +41,8 @@ public sealed class BaselineServiceTests : IDisposable
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("../secret.json")]
-    public async Task LoadBaselineAsync_BlankOrTraversalPath_ThrowsArgumentException(string? path)
+    [InlineData("bad\0name.json")]
+    public async Task LoadBaselineAsync_BlankOrInvalidCharPath_ThrowsArgumentException(string? path)
     {
         // Arrange
         var service = CreateService();
@@ -90,6 +90,28 @@ public sealed class BaselineServiceTests : IDisposable
         loaded.Should().NotBeNull();
         loaded!.ProjectName.Should().Be("Proj");
         loaded.ViolationCount.Should().Be(1);
+        loaded.Contains(violation).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SaveAndLoadBaselineAsync_RelativeParentPath_RoundTrips()
+    {
+        // Arrange
+        var service = CreateService();
+        var violation = CreateViolation("NUL001", "src/Null/Handler.cs");
+        var source = service.CreateBaseline("Proj", new List<RuleViolation> { violation });
+        var target = Path.Combine(_root, "baseline.json");
+        var relativePath = Path.GetRelativePath(Environment.CurrentDirectory, target);
+
+        // Act
+        await service.SaveBaselineAsync(source, relativePath);
+        var loaded = await service.LoadBaselineAsync(relativePath);
+
+        // Assert
+        relativePath.Should().Contain("..");
+        File.Exists(target).Should().BeTrue();
+        loaded.Should().NotBeNull();
+        loaded!.ViolationCount.Should().Be(1);
         loaded.Contains(violation).Should().BeTrue();
     }
 

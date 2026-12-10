@@ -75,11 +75,10 @@ copies the message into `Description`, and computes the content hash.
 `SaveBaselineAsync` serializes indented JSON and creates the parent directory if
 needed. `LoadBaselineAsync` reads and deserializes the document. A missing file,
 invalid JSON, or read failure is logged and returns `null`; a save failure is
-logged and rethrown. Both operations reject blank paths, `..` path segments, and
-characters reported as invalid by the current platform. This validation prevents
-explicit traversal segments but does not constrain an absolute path to a
-particular directory, so callers remain responsible for choosing an approved
-location.
+logged and rethrown. Both operations reject blank paths and characters reported
+as invalid by the current platform. `..` segments are accepted, so relative
+paths such as `../baseline.json` resolve against the current directory; callers
+remain responsible for choosing an approved location.
 
 `FilterNewViolations` returns the input list unchanged when it is empty, the
 baseline is `null`, or the baseline has no entries. Otherwise it tests every

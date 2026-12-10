@@ -426,7 +426,7 @@ await reportingService.SaveReportAsync(
 
 The `BaselineService` class (in `RoslynGuardAnalyzer.Services`) manages JSON baseline files containing violations that have already been accepted. It can create a baseline from analysis results, persist and reload it, and filter a later set of violations so that only findings not present in the baseline are reported. An optional expiration period removes stale baseline entries before filtering.
 
-Paths passed to the service must be non-empty, contain no `..` traversal segments, and use valid path characters. Loading a missing, unreadable, or invalid baseline returns `null` after logging the problem. Saving creates the parent directory when necessary and rethrows write or serialization failures.
+Paths passed to the service must be non-empty and use valid path characters; relative paths such as `../baseline.json` are resolved against the current directory. Loading a missing, unreadable, or invalid baseline returns `null` after logging the problem. Saving creates the parent directory when necessary and rethrows write or serialization failures.
 
 ### Public API:
 
