@@ -18,10 +18,32 @@ namespace RoslynGuardAnalyzer.Domain.Models;
 /// </summary>
 public sealed class RuleViolation
 {
+    /// <summary>
+    /// Unique identifier of this violation instance. The parameterless constructor assigns a new GUID string;
+    /// <see cref="WithSeverity"/> assigns a new one to the copy.
+    /// </summary>
     public string Id { get; set; }
+
+    /// <summary>
+    /// Identifier of the rule that produced the violation (for example, <c>LYR001</c>).
+    /// Empty by default; the four-argument constructor requires a non-empty value.
+    /// </summary>
     public string RuleId { get; set; }
+
+    /// <summary>
+    /// Display name of the rule that produced the violation. Empty by default.
+    /// </summary>
     public string RuleName { get; set; }
+
+    /// <summary>
+    /// Human-readable description of the violation. Empty by default.
+    /// </summary>
     public string Message { get; set; }
+
+    /// <summary>
+    /// Severity of the violation. Defaults to <see cref="SeverityLevel.Warning"/>.
+    /// <see cref="IsCritical"/> treats <see cref="SeverityLevel.Error"/> and <see cref="SeverityLevel.Critical"/> as critical.
+    /// </summary>
     public SeverityLevel Severity { get; set; }
 
     private string _filePath = string.Empty;
@@ -35,15 +57,55 @@ public sealed class RuleViolation
         set => _filePath = NormalizePath(value);
     }
 
+    /// <summary>
+    /// Line number of the violation in the source file. Defaults to 0, which <see cref="IsValid"/> rejects;
+    /// a valid violation has a value greater than 0.
+    /// </summary>
     public int LineNumber { get; set; }
+
+    /// <summary>
+    /// Column number of the violation in the source file. Defaults to 0; <see cref="IsValid"/> accepts 0 or greater.
+    /// </summary>
     public int ColumnNumber { get; set; }
+
+    /// <summary>
+    /// Source text associated with the violation, or <c>null</c> if no snippet was captured.
+    /// </summary>
     public string? CodeSnippet { get; set; }
+
+    /// <summary>
+    /// Suggested remediation text, or <c>null</c> if no suggestion is available.
+    /// Reports omit the suggestion when this value is <c>null</c> or empty.
+    /// </summary>
     public string? SuggestedFix { get; set; }
+
+    /// <summary>
+    /// UTC time at which the violation was detected. The parameterless constructor sets it to <see cref="DateTime.UtcNow"/>.
+    /// </summary>
     public DateTime DetectedAt { get; set; }
+
+    /// <summary>
+    /// Name of the project that the violation belongs to, or <c>null</c> if the project is unknown.
+    /// </summary>
     public string? ProjectName { get; set; }
+
+    /// <summary>
+    /// Category of the rule that produced the violation. Defaults to <see cref="RuleCategory.CodeStructure"/>.
+    /// </summary>
     public RuleCategory Category { get; set; }
+
+    /// <summary>
+    /// Additional key/value details attached to the violation. Keys are compared case-sensitively.
+    /// Prefer <see cref="AddMetadata"/> and <see cref="GetMetadata"/> over direct access.
+    /// </summary>
     public Dictionary<string, string> Metadata { get; set; }
 
+    /// <summary>
+    /// Initializes an empty violation with a new <see cref="Id"/>, <see cref="Severity"/> set to
+    /// <see cref="SeverityLevel.Warning"/>, <see cref="Category"/> set to <see cref="RuleCategory.CodeStructure"/>,
+    /// and <see cref="DetectedAt"/> set to the current UTC time. Required fields stay empty until set,
+    /// so <see cref="IsValid"/> returns <c>false</c> until they are populated.
+    /// </summary>
     public RuleViolation()
     {
         Id = Guid.NewGuid().ToString();
@@ -59,6 +121,15 @@ public sealed class RuleViolation
         Metadata = new Dictionary<string, string>();
     }
 
+    /// <summary>
+    /// Initializes a violation with the rule identity, message and location file.
+    /// </summary>
+    /// <param name="ruleId">Identifier of the rule that produced the violation.</param>
+    /// <param name="ruleName">Display name of the rule.</param>
+    /// <param name="message">Human-readable description of the violation.</param>
+    /// <param name="filePath">Path of the source file; absolute paths are converted to paths relative to the current directory.</param>
+    /// <exception cref="ArgumentNullException">Any argument is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException">Any argument is empty.</exception>
     public RuleViolation(string ruleId, string ruleName, string message, string filePath)
         : this()
     {
@@ -119,6 +190,9 @@ public sealed class RuleViolation
         return $"[{RuleId}] {Severity}: {Message} at {GetFormattedLocation()}";
     }
 
+    /// <summary>
+    /// Returns a short description in the form <c>[RuleId] file(line, column): Message</c>.
+    /// </summary>
     public override string ToString() => $"[{RuleId}] {GetFormattedLocation()}: {Message}";
 
     /// <summary>

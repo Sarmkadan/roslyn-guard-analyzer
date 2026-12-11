@@ -18,21 +18,90 @@ namespace RoslynGuardAnalyzer.Domain.Models;
 /// </summary>
 public sealed class RuleConfiguration
 {
+    /// <summary>
+    /// Unique identifier of the configuration. The parameterless constructor assigns a new GUID string.
+    /// </summary>
     public string Id { get; set; }
+
+    /// <summary>
+    /// Name of the configuration. The two-argument constructor requires a non-empty value;
+    /// <see cref="IsValid"/> requires at least 3 characters.
+    /// </summary>
     public string Name { get; set; }
+
+    /// <summary>
+    /// Free-text description of the configuration. The two-argument constructor requires a non-empty value.
+    /// </summary>
     public string Description { get; set; }
+
+    /// <summary>
+    /// Rules to run during analysis. <see cref="AddRule"/> ignores a rule whose <see cref="AnalysisRule.Id"/> is already present.
+    /// The list may contain rules whose <see cref="AnalysisRule.IsEnabled"/> is <c>false</c>; see <see cref="GetEnabledRuleCount"/>.
+    /// <see cref="IsValid"/> requires at least one entry.
+    /// </summary>
     public List<AnalysisRule> EnabledRules { get; set; }
+
+    /// <summary>
+    /// Namespace prefixes to skip. <see cref="ShouldAnalyzeNamespace"/> matches case-insensitively, so an entry
+    /// also excludes namespaces that merely start with it (for example, <c>Foo</c> excludes <c>FooBar</c>).
+    /// </summary>
     public List<string> ExcludedNamespaces { get; set; }
+
+    /// <summary>
+    /// Substrings of file paths to skip. <see cref="ShouldAnalyzeFile"/> matches case-insensitively;
+    /// a file is excluded when its path contains any entry.
+    /// </summary>
     public List<string> ExcludedFiles { get; set; }
+
+    /// <summary>
+    /// Maximum number of violations to include in a report. Defaults to <c>AnalyzerConstants.Analysis.DefaultMaxViolationsToReport</c>.
+    /// <see cref="IsValid"/> returns <c>false</c> for values of 0 or less.
+    /// </summary>
     public int MaxViolationsToReport { get; set; }
+
+    /// <summary>
+    /// Time limit for an analysis run, in seconds. Defaults to <c>AnalyzerConstants.Analysis.DefaultTimeoutSeconds</c>.
+    /// <see cref="IsValid"/> returns <c>false</c> for values of 0 or less.
+    /// </summary>
     public int AnalysisTimeoutSeconds { get; set; }
+
+    /// <summary>
+    /// Lowest severity included in reports. Defaults to <see cref="SeverityLevel.Warning"/>.
+    /// <see cref="Validate"/> reports a value that is not a defined <see cref="SeverityLevel"/>.
+    /// </summary>
     public SeverityLevel MinimumReportedSeverity { get; set; }
+
+    /// <summary>
+    /// Whether the run is treated as failed when errors are found. Defaults to <c>false</c>.
+    /// </summary>
     public bool FailOnError { get; set; }
+
+    /// <summary>
+    /// Whether reports include detailed output. Defaults to <c>true</c>.
+    /// </summary>
     public bool GenerateDetailedReport { get; set; }
+
+    /// <summary>
+    /// Free-form string settings. Keys are compared case-sensitively; use <see cref="SetCustomSetting"/>
+    /// and <see cref="GetCustomSetting"/> rather than direct access.
+    /// </summary>
     public Dictionary<string, string> CustomSettings { get; set; }
+
+    /// <summary>
+    /// UTC time at which the configuration was created. The parameterless constructor sets it to <see cref="DateTime.UtcNow"/>.
+    /// </summary>
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>
+    /// UTC time of the most recent call to <see cref="MarkAsUpdated"/>, or <c>null</c> if the configuration has never been marked as updated.
+    /// </summary>
     public DateTime? UpdatedAt { get; set; }
 
+    /// <summary>
+    /// Initializes a configuration with a new <see cref="Id"/>, empty name and description, empty rule and exclusion lists,
+    /// the default timeout and violation limit from <c>AnalyzerConstants.Analysis</c>, and <see cref="MinimumReportedSeverity"/>
+    /// set to <see cref="SeverityLevel.Warning"/>. <see cref="IsValid"/> returns <c>false</c> until a name and a rule are set.
+    /// </summary>
     public RuleConfiguration()
     {
         Id = Guid.NewGuid().ToString();
@@ -50,6 +119,13 @@ public sealed class RuleConfiguration
         CreatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Initializes a configuration with the given name and description and the defaults of the parameterless constructor.
+    /// </summary>
+    /// <param name="name">Name of the configuration.</param>
+    /// <param name="description">Free-text description of the configuration.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="description"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> or <paramref name="description"/> is empty.</exception>
     public RuleConfiguration(string name, string description)
         : this()
     {
