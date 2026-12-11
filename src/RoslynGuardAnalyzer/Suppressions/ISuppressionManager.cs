@@ -37,6 +37,12 @@ public interface ISuppressionManager
     IReadOnlyList<SuppressionRecord> GetSuppressions(string? ruleId = null);
 
     /// <summary>
+    /// Returns suppressions whose expiration time has passed. These no longer hide violations and are reported as debt.
+    /// </summary>
+    /// <returns>A read-only list of expired suppression records, ordered by creation time; empty when none have expired.</returns>
+    IReadOnlyList<SuppressionRecord> GetExpiredSuppressions();
+
+    /// <summary>
     /// Determines whether a violation is currently suppressed.
     /// </summary>
     /// <param name="violation">The rule violation to check.</param>
@@ -71,6 +77,8 @@ public interface ISuppressionManager
     /// <returns>A task that represents the asynchronous load operation.</returns>
     /// <remarks>
     /// If the file does not exist, the operation completes silently without throwing.
+    /// Expired records are loaded as well, so they remain visible through <see cref="GetExpiredSuppressions"/>
+    /// and are written back on save; they never match violations.
     /// If the file exists but cannot be loaded (e.g., due to corruption, permissions, or format errors),
     /// the exception is logged and rethrown, and the in-memory records are left unchanged.
     /// A path containing a <c>..</c> segment throws <see cref="ArgumentException"/>. Cancellation throws

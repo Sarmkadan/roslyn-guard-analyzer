@@ -112,6 +112,19 @@ public sealed class SuppressionManager : ISuppressionManager
         }
     }
 
+    /// <inheritdoc/>
+    public IReadOnlyList<SuppressionRecord> GetExpiredSuppressions()
+    {
+        lock (_syncRoot)
+        {
+            return _records.Values
+                .Where(record => record.IsExpired())
+                .OrderBy(record => record.CreatedAt)
+                .ToList()
+                .AsReadOnly();
+        }
+    }
+
     /// <summary>
     /// Filters out suppressed violations from the provided sequence.
     /// </summary>
@@ -182,19 +195,17 @@ public sealed class SuppressionManager : ISuppressionManager
             }
 
             var json = await File.ReadAllTextAsync(filePath, cancellationToken).ConfigureAwait(false);
+            // Expired records are kept (they stop matching violations via Matches) so they stay visible as debt.
             var records = JsonSerializer.Deserialize<List<SuppressionRecord>>(json) ?? [];
-            var activeRecords = records
-                .Where(record => !record.ExpiresAt.HasValue || record.ExpiresAt.Value > DateTime.UtcNow)
-                .ToList();
 
             lock (_syncRoot)
             {
                 _records.Clear();
-                foreach (var record in activeRecords)
+                foreach (var record in records)
                     _records[record.Id] = record;
             }
 
-            _logger.LogInformation("Loaded {Count} active suppression records from {FilePath}.", activeRecords.Count, filePath);
+            _logger.LogInformation("Loaded {Count} suppression records from {FilePath}.", records.Count, filePath);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

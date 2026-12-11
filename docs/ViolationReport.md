@@ -58,6 +58,10 @@ The `ViolationReport` class serves as the primary data container and orchestrati
     *   **Purpose:** Gets a flat list of all rule violations contained directly within this context.
     *   **Return Value:** A `List<RuleViolation>`.
 
+*   **`public List<SuppressionRecord> ExpiredSuppressions`**
+    *   **Purpose:** Gets the expired suppressions listed as their own group. They no longer hide violations.
+    *   **Return Value:** A `List<SuppressionRecord>`, empty by default.
+
 ### Constructors
 
 *   **`public ViolationReport()`**
@@ -73,6 +77,12 @@ The `ViolationReport` class serves as the primary data container and orchestrati
     *   **Remarks:** Validates that neither parameter is null or empty.
 
 ### Methods
+
+*   **`public void AddExpiredSuppressions(IEnumerable<SuppressionRecord> records)`**
+    *   **Purpose:** Adds the expired records to `ExpiredSuppressions` and sets `Statistics.ExpiredSuppressionCount`. Records that have not expired are skipped.
+    *   **Parameters:**
+        *   `records`: The suppression records to consider, typically from `ISuppressionManager.GetExpiredSuppressions()`.
+    *   **Exceptions:** `ArgumentNullException` if `records` is `null`.
 
 *   **`public void AddViolationGroup(ViolationGroup group)`**
     *   **Purpose:** Adds a new group of violations to the report.

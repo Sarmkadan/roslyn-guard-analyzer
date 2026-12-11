@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- `ViolationReport.ExpiredSuppressions` lists suppressions whose `ExpiresAt` has passed, filled through `AddExpiredSuppressions`; `ReportStatistics.ExpiredSuppressionCount` gives CI a count to warn or fail on
+- `ISuppressionManager.GetExpiredSuppressions()` returns suppressions that have expired
 - `CodeFixService` logs fix registration (equivalence key, violation, fix ID, title) and per-file document diff size (changed lines, character delta, dry-run flag) when `RGA_TRACE` enables the `codefix` area; see `GatedTrace` and the README
 - `GatedTrace` (`RoslynGuardAnalyzer.Utilities`) provides opt-in structured trace output gated by the `RGA_TRACE` environment variable
 - `EventBusExtensions.PublishIfSubscribedAsync` publishes an event only when a handler is registered for its type
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BoundsCheckAnalyzer` reads `guard.bounds_check.allowed_indexer_types` (which types are checked; `[]` for arrays), `guard.bounds_check.check_spans` (whether `Span<T>` and `ReadOnlySpan<T>` are checked), and `guard.bounds_check.severity` (`silent`, `suggestion`, `warning`, or `error`)
 
 ### Changed
+- `SuppressionManager.LoadAsync` keeps expired suppression records instead of dropping them, so they stay visible as tracked debt and are written back on save; they still never match violations
 - NuGet package is now analyzer-only: the DLL ships under `analyzers/dotnet/cs`, the package is marked as a development dependency and has no dependencies, so consumers do not receive the CLI's runtime libraries
 - Packages embed the PDB with SourceLink data (`DebugType=embedded`); CI builds use path mapping via `GITHUB_ACTIONS`
 - Package tags now include `analyzers`, `guard`, and `roslyn`; the MIT `LICENSE` is packed alongside the README

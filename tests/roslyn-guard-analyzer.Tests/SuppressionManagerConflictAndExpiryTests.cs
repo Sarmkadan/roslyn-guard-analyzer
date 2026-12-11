@@ -351,10 +351,10 @@ public sealed class SuppressionManagerConflictAndExpiryTests
     }
 
     /// <summary>
-    /// Tests that expired suppressions are filtered out when loading from a file.
+    /// Tests that expired suppressions are kept when loading from a file and reported as expired.
     /// </summary>
     [Fact]
-    public async Task LoadAsync_ExpiredSuppression_NotLoaded()
+    public async Task LoadAsync_ExpiredSuppression_LoadedAndReportedAsExpired()
     {
         // Arrange
         var manager = new SuppressionManager(_mockLogger);
@@ -393,11 +393,12 @@ public sealed class SuppressionManagerConflictAndExpiryTests
             // Act
             await manager.LoadAsync(tempFile);
 
-            // Assert - only active record should be loaded
+            // Assert - both records are loaded; only the expired one is reported as expired
             var loadedRecords = manager.GetSuppressions();
-            loadedRecords.Should().HaveCount(1);
-            loadedRecords[0].RuleId.Should().Be("RG011");
-            loadedRecords[0].Id.Should().Be(activeRecord.Id);
+            loadedRecords.Should().HaveCount(2);
+            var expiredRecords = manager.GetExpiredSuppressions();
+            expiredRecords.Should().ContainSingle().Which.Id.Should().Be(expiredRecord.Id);
+            manager.IsSuppressed(new RuleViolation("RG010", "Test rule", "Test message", "/src/File.cs")).Should().BeFalse();
         }
         finally
         {

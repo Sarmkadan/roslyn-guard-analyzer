@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text;
 
 using RoslynGuardAnalyzer.Core;
+using RoslynGuardAnalyzer.Suppressions;
 
 using PathNormalizer = RoslynGuardAnalyzer.Domain.Models.PathNormalizer;
 
@@ -25,6 +26,11 @@ public sealed class ViolationReport
     public string ProjectName { get; set; }
     public DateTime GeneratedAt { get; set; }
     public List<ViolationGroup> ViolationGroups { get; set; }
+
+    /// <summary>
+    /// Gets the suppressions that have expired. They no longer hide violations, so CI can warn or fail on them.
+    /// </summary>
+    public List<SuppressionRecord> ExpiredSuppressions { get; set; }
     public ReportStatistics Statistics { get; set; }
     public string Summary { get; set; }
     public string DetailedContent { get; set; }
@@ -37,6 +43,7 @@ public sealed class ViolationReport
         ProjectName = string.Empty;
         GeneratedAt = DateTime.UtcNow;
         ViolationGroups = new List<ViolationGroup>();
+        ExpiredSuppressions = new List<SuppressionRecord>();
         Statistics = new ReportStatistics();
         Summary = string.Empty;
         DetailedContent = string.Empty;
@@ -60,6 +67,24 @@ public sealed class ViolationReport
         ArgumentNullException.ThrowIfNull(group);
         ViolationGroups.Add(group);
         UpdateStatistics();
+    }
+
+    /// <summary>
+    /// Adds expired suppressions to <see cref="ExpiredSuppressions"/> and updates <see cref="ReportStatistics.ExpiredSuppressionCount"/>.
+    /// Records that have not expired are skipped.
+    /// </summary>
+    /// <param name="records">The suppression records to consider, typically from <see cref="ISuppressionManager.GetExpiredSuppressions"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="records"/> is <see langword="null"/>.</exception>
+    public void AddExpiredSuppressions(IEnumerable<SuppressionRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+
+        foreach (var record in records.Where(record => record.IsExpired()))
+        {
+            ExpiredSuppressions.Add(record);
+        }
+
+        Statistics.ExpiredSuppressionCount = ExpiredSuppressions.Count;
     }
 
     /// <summary>
@@ -230,6 +255,12 @@ public sealed class ReportStatistics
     public int AffectedNamespaceCount { get; set; }
     public int RuleCount { get; set; }
     public double AverageViolationsPerFile { get; set; }
+
+    /// <summary>
+    /// Gets or sets the number of expired suppressions listed in the report. A non-zero value means
+    /// suppressions need renewal or removal; it does not change <see cref="IsPassing"/>.
+    /// </summary>
+    public int ExpiredSuppressionCount { get; set; }
 
     /// <summary>
     /// Calculates if the report indicates a passing analysis.

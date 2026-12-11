@@ -27,6 +27,12 @@ Retrieves a read-only snapshot of all currently registered suppressions.
 *   **Return Value**: An `IReadOnlyList<SuppressionRecord>` containing all active suppression records. The list reflects the state at the time of the call.
 *   **Exceptions**: None.
 
+### `public IReadOnlyList<SuppressionRecord> GetExpiredSuppressions()`
+Returns suppressions whose `ExpiresAt` is at or before the current UTC time, ordered by `CreatedAt`. Expired records never match violations; pass them to `ViolationReport.AddExpiredSuppressions` so CI can warn or fail on them.
+*   **Parameters**: None.
+*   **Return Value**: An `IReadOnlyList<SuppressionRecord>`, empty when nothing has expired.
+*   **Exceptions**: None.
+
 ### `public bool IsSuppressed(RuleViolation violation)`
 Determines whether a specific rule violation is currently suppressed by any existing record in the manager.
 *   **Parameters**:
